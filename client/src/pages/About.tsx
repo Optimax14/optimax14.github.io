@@ -132,16 +132,16 @@ export default function About() {
       </p>
       <div className="ab-strip ab-strip-3">
         <figure>
-          <img src={asset("media/about/clemson.webp")} alt="The REU cohort in front of the Greetings from Clemson mural" loading="lazy" />
+          <img src={asset("research/hcore/legos.webp")} alt="The task-rotation experiment: participants at the assembly and sorting workstations" loading="lazy" />
         </figure>
         <figure>
           <img src={asset("media/about/hcore_poster.webp")} alt="Presenting the HCORE poster at the REU poster session" loading="lazy" />
         </figure>
         <figure>
-          <img src={asset("media/about/hcore_bmw.webp")} alt="The HCORE group on a visit to BMW" loading="lazy" />
+          <img src={asset("media/about/clemson.webp")} alt="The REU cohort in front of the Greetings from Clemson mural" loading="lazy" />
         </figure>
       </div>
-      <p className="ab-cap mono">The REU cohort, the poster session (<a href={asset("papers/hcore-mental-fatigue-poster.pdf")} target="_blank" rel="noreferrer">poster, PDF</a>), and a visit to BMW.</p>
+      <p className="ab-cap mono">The experiment, the poster session (<a href={asset("papers/hcore-mental-fatigue-poster.pdf")} target="_blank" rel="noreferrer">poster, PDF</a>), and the REU cohort.</p>
       <p>
         Through this experience, I've strengthened my skills in experimental
         thinking and research communication, connecting study design and

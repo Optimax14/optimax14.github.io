@@ -121,6 +121,7 @@ const GROUPS: { id: string; dir: string; title: string; blurb: string; entries: 
         title: "Large-fleet formation MPC",
         stats: ["17–677× faster", "1,024 vehicles", "certified gap"],
         demo: "fleet",
+        demo2: "fleet mpc",
         body: (
           <p>
             Exact team reduction with an a posteriori optimality-gap certificate. On designed

@@ -1,11 +1,12 @@
 import { useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 
-/** Fun-mode cat: a 3D cat that roams the page, rendered as coloured ASCII. Two layers: the yarn
- *  thread behind the content, the cat itself above it (pointer-events none, lighter over text).
- *  The engine (and three.js) loads once the page is idle; see ./yarncat/engine.ts. */
+/** Fun-mode cat (in the workshop). A 3D cat and its ball of yarn living on the page as if it were
+ *  a desk seen from above, rendered as coloured ASCII. Its layers sit in the
+ *  document itself, so they scroll with the content. The engine (and three.js) loads once the page
+ *  is idle; see ./yarncat/engine.ts. */
 export default function YarnCat({ path }: { path: string }) {
-  const back = useRef<HTMLCanvasElement>(null);
-  const front = useRef<HTMLCanvasElement>(null);
+  const layer = useRef<HTMLDivElement>(null);
   const pathRef = useRef(path);
   pathRef.current = path;
   useEffect(() => {
@@ -15,7 +16,7 @@ export default function YarnCat({ path }: { path: string }) {
     const go = () =>
       import("./yarncat/engine")
         .then(m => {
-          if (!dead && back.current && front.current) stop = m.startYarnCat(back.current, front.current, () => pathRef.current, calm);
+          if (!dead && layer.current) stop = m.startYarnCat(layer.current, () => pathRef.current, calm);
         })
         .catch(() => {});
     const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
@@ -27,10 +28,5 @@ export default function YarnCat({ path }: { path: string }) {
       stop?.();
     };
   }, []);
-  return (
-    <>
-      <canvas ref={back} className="ambient yarn-thread" aria-hidden="true" />
-      <canvas ref={front} className="yarn-cat-fg" aria-hidden="true" />
-    </>
-  );
+  return createPortal(<div ref={layer} className="yarn-layer yarn-desk" aria-hidden="true" />, document.body);
 }

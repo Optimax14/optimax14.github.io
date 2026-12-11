@@ -1,0 +1,426 @@
+{
+ "file": "cat.glb",
+ "bytes": 1439604,
+ "triangles": 7893,
+ "vertices": 5417,
+ "units": "metres",
+ "up_axis": "+Y",
+ "forward_axis": "+Z",
+ "left_axis": "+X",
+ "origin": "ground level, roughly under the middle of the trunk",
+ "in_place": true,
+ "bones": [
+  "root",
+  "hips",
+  "spine1",
+  "spine2",
+  "spine3",
+  "chest",
+  "neck1",
+  "neck2",
+  "head",
+  "jaw",
+  "eyes",
+  "ear.L",
+  "ear.R",
+  "tail1",
+  "tail2",
+  "tail3",
+  "tail4",
+  "tail5",
+  "tail6",
+  "tail7",
+  "scapula.L",
+  "humerus.L",
+  "radius.L",
+  "paw_f.L",
+  "toes_f.L",
+  "femur.L",
+  "tibia.L",
+  "meta.L",
+  "toes_h.L",
+  "scapula.R",
+  "humerus.R",
+  "radius.R",
+  "paw_f.R",
+  "toes_f.R",
+  "femur.R",
+  "tibia.R",
+  "meta.R",
+  "toes_h.R"
+ ],
+ "clips": [
+  {
+   "name": "held_scruff",
+   "duration": 4.0,
+   "frames": 120,
+   "fps": 30,
+   "loop": true,
+   "scruff_gltf": [
+    0.0,
+    0.245,
+    0.095
+   ],
+   "max_ik_overreach_mm": 13.5
+  },
+  {
+   "name": "fall_right",
+   "duration": 0.5,
+   "frames": 16,
+   "fps": 30,
+   "loop": false,
+   "max_ik_overreach_mm": 94.2
+  },
+  {
+   "name": "shake",
+   "duration": 1.3667,
+   "frames": 42,
+   "fps": 30,
+   "loop": false,
+   "max_ik_overreach_mm": 0.0
+  },
+  {
+   "name": "beg_up",
+   "duration": 0.9667,
+   "frames": 30,
+   "fps": 30,
+   "loop": false,
+   "max_ik_overreach_mm": 77.3
+  },
+  {
+   "name": "beg_idle",
+   "duration": 2.0,
+   "frames": 60,
+   "fps": 30,
+   "loop": true,
+   "max_ik_overreach_mm": 0.0
+  },
+  {
+   "name": "eat",
+   "duration": 2.8333,
+   "frames": 86,
+   "fps": 30,
+   "loop": false,
+   "events": {
+    "bite": 0.7,
+    "swallow": 2.2
+   },
+   "mouth_pos_gltf": [
+    0.0,
+    0.0316,
+    0.2031
+   ],
+   "max_ik_overreach_mm": 0.0
+  },
+  {
+   "name": "chew",
+   "duration": 1.7667,
+   "frames": 54,
+   "fps": 30,
+   "loop": false,
+   "max_ik_overreach_mm": 0.0
+  },
+  {
+   "name": "walk",
+   "duration": 1.0,
+   "frames": 30,
+   "fps": 30,
+   "loop": true,
+   "stride_m": 0.3,
+   "speed_mps": 0.3,
+   "max_ik_overreach_mm": 0.0,
+   "footfalls": {
+    "hL": 0.0,
+    "hR": 0.5,
+    "fL": 0.235,
+    "fR": 0.735
+   }
+  },
+  {
+   "name": "trot",
+   "duration": 0.5333,
+   "frames": 32,
+   "fps": 60,
+   "loop": true,
+   "stride_m": 0.44,
+   "speed_mps": 0.825,
+   "max_ik_overreach_mm": 2.1,
+   "footfalls": {
+    "hL": 0.0,
+    "hR": 0.5,
+    "fL": 0.53,
+    "fR": 0.03
+   }
+  },
+  {
+   "name": "stalk",
+   "duration": 1.6,
+   "frames": 48,
+   "fps": 30,
+   "loop": true,
+   "stride_m": 0.2,
+   "speed_mps": 0.125,
+   "max_ik_overreach_mm": 0.0,
+   "footfalls": {
+    "hL": 0.0,
+    "hR": 0.5,
+    "fL": 0.25,
+    "fR": 0.75
+   }
+  },
+  {
+   "name": "run",
+   "duration": 0.4,
+   "frames": 24,
+   "fps": 60,
+   "loop": true,
+   "stride_m": 0.88,
+   "speed_mps": 2.2,
+   "max_ik_overreach_mm": 20.4,
+   "footfalls": {
+    "hL": 0.0,
+    "hR": 0.075,
+    "fL": 0.52,
+    "fR": 0.43
+   }
+  },
+  {
+   "name": "idle_stand",
+   "duration": 5.0,
+   "frames": 150,
+   "fps": 30,
+   "loop": true,
+   "max_ik_overreach_mm": 0.0
+  },
+  {
+   "name": "sit_down",
+   "duration": 1.3,
+   "frames": 40,
+   "fps": 30,
+   "loop": false,
+   "max_ik_overreach_mm": 2.6
+  },
+  {
+   "name": "sit_idle",
+   "duration": 4.0,
+   "frames": 120,
+   "fps": 30,
+   "loop": true,
+   "max_ik_overreach_mm": 0.0
+  },
+  {
+   "name": "lie_down",
+   "duration": 2.1667,
+   "frames": 66,
+   "fps": 30,
+   "loop": false,
+   "max_ik_overreach_mm": 0.0
+  },
+  {
+   "name": "sleep_curl",
+   "duration": 4.0,
+   "frames": 120,
+   "fps": 30,
+   "loop": true,
+   "max_ik_overreach_mm": 0.0
+  },
+  {
+   "name": "groom",
+   "duration": 5.9667,
+   "frames": 180,
+   "fps": 30,
+   "loop": false,
+   "max_ik_overreach_mm": 0.0
+  },
+  {
+   "name": "stretch",
+   "duration": 3.9667,
+   "frames": 120,
+   "fps": 30,
+   "loop": false,
+   "max_ik_overreach_mm": 8.5
+  },
+  {
+   "name": "yawn",
+   "duration": 1.9667,
+   "frames": 60,
+   "fps": 30,
+   "loop": false,
+   "max_ik_overreach_mm": 0.0
+  },
+  {
+   "name": "jump_start",
+   "duration": 0.6,
+   "frames": 19,
+   "fps": 30,
+   "loop": false,
+   "events": {
+    "takeoff": 0.6
+   },
+   "max_ik_overreach_mm": 5.3
+  },
+  {
+   "name": "jump_air",
+   "duration": 0.8,
+   "frames": 24,
+   "fps": 30,
+   "loop": true,
+   "max_ik_overreach_mm": 0.0
+  },
+  {
+   "name": "jump_land",
+   "duration": 0.7667,
+   "frames": 24,
+   "fps": 30,
+   "loop": false,
+   "events": {
+    "front_contact": 0.097,
+    "hind_contact": 0.322
+   },
+   "max_ik_overreach_mm": 10.5
+  },
+  {
+   "name": "pounce",
+   "duration": 1.8,
+   "frames": 55,
+   "fps": 30,
+   "loop": false,
+   "events": {
+    "leap": 0.95,
+    "land": 1.26
+   },
+   "max_ik_overreach_mm": 0.0
+  },
+  {
+   "name": "swat",
+   "duration": 1.1667,
+   "frames": 36,
+   "fps": 30,
+   "loop": false,
+   "events": {
+    "hit": [
+     0.397,
+     0.7
+    ]
+   },
+   "max_ik_overreach_mm": 0.0
+  },
+  {
+   "name": "turn_left",
+   "duration": 1.3,
+   "frames": 40,
+   "fps": 30,
+   "loop": false,
+   "root_yaw_deg": 180.0,
+   "max_ik_overreach_mm": 0.0
+  },
+  {
+   "name": "turn_right",
+   "duration": 1.3,
+   "frames": 40,
+   "fps": 30,
+   "loop": false,
+   "root_yaw_deg": -180.0,
+   "max_ik_overreach_mm": 0.0
+  },
+  {
+   "name": "headbutt",
+   "duration": 2.1667,
+   "frames": 66,
+   "fps": 30,
+   "loop": false,
+   "max_ik_overreach_mm": 0.0
+  },
+  {
+   "name": "bat_ball",
+   "duration": 1.7667,
+   "frames": 54,
+   "fps": 30,
+   "loop": false,
+   "events": {
+    "hit": [
+     0.553,
+     1.189
+    ]
+   },
+   "ball_pos_gltf": [
+    0.0,
+    0.03,
+    0.225
+   ],
+   "max_ik_overreach_mm": 0.0
+  },
+  {
+   "name": "chase_ball",
+   "duration": 0.4,
+   "frames": 24,
+   "fps": 60,
+   "loop": true,
+   "stride_m": 0.78,
+   "speed_mps": 1.95,
+   "max_ik_overreach_mm": 12.4,
+   "footfalls": {
+    "hL": 0.0,
+    "hR": 0.085,
+    "fL": 0.54,
+    "fR": 0.44
+   }
+  },
+  {
+   "name": "roll_on_back",
+   "duration": 4.0,
+   "frames": 121,
+   "fps": 30,
+   "loop": false,
+   "max_ik_overreach_mm": 0.0
+  },
+  {
+   "name": "knead",
+   "duration": 1.3333,
+   "frames": 40,
+   "fps": 30,
+   "loop": true,
+   "max_ik_overreach_mm": 0.0
+  },
+  {
+   "name": "wake_up",
+   "duration": 3.4,
+   "frames": 103,
+   "fps": 30,
+   "loop": false,
+   "max_ik_overreach_mm": 0.0
+  },
+  {
+   "name": "sit_tail_wrap",
+   "duration": 4.0,
+   "frames": 120,
+   "fps": 30,
+   "loop": true,
+   "max_ik_overreach_mm": 0.0
+  },
+  {
+   "name": "look_up",
+   "duration": 3.0,
+   "frames": 90,
+   "fps": 30,
+   "loop": true,
+   "look_pitch_deg": 40.0,
+   "max_ik_overreach_mm": 0.7
+  },
+  {
+   "name": "scratch_ear",
+   "duration": 2.8,
+   "frames": 85,
+   "fps": 30,
+   "loop": false,
+   "max_ik_overreach_mm": 100.4
+  }
+ ],
+ "notes": [
+  "All clips are in place (no root travel). For locomotion clips move the model at speed_mps * playbackRate along +Z.",
+  "turn_left / turn_right bake a 180 degree yaw on the `root` bone; when the clip ends add root_yaw_deg to the model heading and switch clips in the same frame.",
+  "sit_down and lie_down can be played reversed (timeScale = -1) to stand up / wake up.",
+  "yawn and groom start and end in the sit_idle pose; stretch, swat, pounce, headbutt, jump_start, jump_land start/end in the standing pose.",
+  "The eyes close by translating the `eyes` bone inwards (the lids are painted underneath)."
+ ]
+}

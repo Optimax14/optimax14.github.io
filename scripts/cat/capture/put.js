@@ -1,0 +1,1 @@
+window.__put = (X, Yv, th = Math.PI) => { const y = window.__yarncat, c = y.cat, w = y.world; c.air = null; c.x = X; c.z = w.deskZ(scrollY + Yv); c.s = w.surfAt(c.x, c.z); c.th = th; c.force("idle", 30); return [c.pt().x, c.pt().y - scrollY]; };
