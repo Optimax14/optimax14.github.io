@@ -141,26 +141,43 @@ class Glb:
     def set_clip(self, name, times, chans):
         """replace (or add) animation `name`, keeping its slot in the animations list.
         chans: {(node name, path): values} sharing `times`, or {(node, path): (times, values)}
-        with times=None. Channels with the same key times share one input accessor."""
+        with times=None. Channels with the same key times share one input accessor; rotations are
+        stored as normalised int16 (like the original export); the whole clip is one buffer view."""
         a = next((x for x in self.j['animations'] if x['name'] == name), None)
         if a is None:
             a = {'name': name}
             self.j['animations'].append(a)
         a['channels'], a['samplers'] = [], []
+        while len(self.bin) % 4: self.bin.append(0)
+        start = len(self.bin)
+        bvi = len(self.j['bufferViews'])
+        blob = bytearray()
+        def put(arr, ctype, typ, minmax=False, normalized=False):
+            if normalized: arr = np.round(np.clip(np.asarray(arr, float), -1, 1) * 32767)
+            data = np.ascontiguousarray(arr, dtype='<' + CT[ctype]).tobytes()
+            while len(blob) % 4: blob.append(0)
+            acc = {'bufferView': bvi, 'byteOffset': len(blob), 'componentType': ctype, 'count': len(arr), 'type': typ}
+            blob.extend(data)
+            if normalized: acc['normalized'] = True
+            if minmax: acc['min'] = [float(np.min(arr))]; acc['max'] = [float(np.max(arr))]
+            self.j['accessors'].append(acc)
+            return len(self.j['accessors']) - 1
         tins = {}
         for (nm, path), vals in chans.items():
             ts = times
             if isinstance(vals, tuple): ts, vals = vals
             ts = np.asarray(ts, np.float32)
             key = ts.tobytes()
-            if key not in tins: tins[key] = self._append(ts, 5126, 'SCALAR', True)
-            if path == 'rotation':  # unit quaternions as normalised int16, like the original export: half the bytes
+            if key not in tins: tins[key] = put(ts, 5126, 'SCALAR', True)
+            if path == 'rotation':
                 v = np.asarray(vals, float)
-                out = self._append(v / np.linalg.norm(v, axis=1, keepdims=True), 5122, 'VEC4', normalized=True)
+                out = put(v / np.linalg.norm(v, axis=1, keepdims=True), 5122, 'VEC4', normalized=True)
             else:
-                out = self._append(np.asarray(vals, np.float32), 5126, 'VEC3')
+                out = put(np.asarray(vals, np.float32), 5126, 'VEC3')
             a['samplers'].append({'input': tins[key], 'interpolation': 'LINEAR', 'output': out})
             a['channels'].append({'sampler': len(a['samplers']) - 1, 'target': {'node': self.idx[nm], 'path': path}})
+        self.bin += blob
+        self.j['bufferViews'].append({'buffer': 0, 'byteOffset': start, 'byteLength': len(blob)})
 
     def compact(self):
         """drop buffer views / accessors nothing refers to any more (the replaced clips' data)"""

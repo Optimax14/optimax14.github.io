@@ -1,5 +1,5 @@
 import { rgb, type Vec3 } from "../pane";
-import { Scene, grid } from "../render3d";
+import { Scene } from "../render3d";
 import { C, PALETTE, type Demo } from "./types";
 
 // A fleet of 64 vehicles in 8 teams flying between formations. Teams are
@@ -45,8 +45,8 @@ const shapes: Shape[] = [
 export function fleetDemo(): Demo {
   const scene = new Scene();
   const cam = scene.cam;
-  cam.dist = 11;
-  cam.focal = 2.3;
+  cam.dist = 8.5;
+  cam.focal = 2.4;
   cam.pitch = 0.32;
   cam.target = [0, 1.9, 0];
   const pos: Vec3[] = [...Array(N)].map(() => [(Math.random() - 0.5) * 8, 0.05, (Math.random() - 0.5) * 8]);
@@ -88,8 +88,8 @@ export function fleetDemo(): Demo {
   };
 
   return {
-    rows: 52,
-    fontSize: 8,
+    rows: 44,
+    fontSize: 10,
     keys: "click: next formation · drag: orbit · s: scatter · space: spin · q: quit",
     status() {
       return `fleet · ${N} vehicles in ${NT} teams · ${shapes[shape].name} · ${decisions} team assignments`;
@@ -155,26 +155,38 @@ export function fleetDemo(): Demo {
       }
 
       p.clear();
-      const side = 38;
+      const side = 34;
       scene.begin(p, 0, p.cols - side, p.rows);
-      grid(scene, [0, 0, 0], 7, 1, [150, 146, 138]);
-      for (let i = 0; i < N; i++) {
-        const col = PALETTE[(i / TEAM) | 0];
-        const tr = trail[i];
-        for (let k = 0; k < tr.length - 1; k += 2) scene.glyph(tr[k], "·", rgb(col, 0.15 + (0.45 * k) / tr.length), -0.01);
-        const x = pos[i];
-        scene.glyph([x[0], 0, x[2]], ".", "#3b3934", -0.03);
-        const s = cam.project(x);
-        const near = Math.max(0, Math.min(1, (cam.dist + 4 - s[2]) / 8));
-        const ch = near > 0.75 ? "@" : near > 0.5 ? "O" : near > 0.25 ? "o" : "°";
-        scene.glyphS(s, ch, rgb(col, 0.55 + 0.6 * near));
-        // rotor arms, when close enough to see them
-        if (near > 0.55) {
-          scene.glyphS([s[0] - 1, s[1], s[2] + 0.01], "-", rgb(col, 0.45 + 0.4 * near));
-          scene.glyphS([s[0] + 1, s[1], s[2] + 0.01], "-", rgb(col, 0.45 + 0.4 * near));
+      const P = (v: Vec3) => cam.project(v);
+      const dot = (s: Vec3, c: string) => {
+        if (s[0] < p.cols - side - 1) p.dot(Math.floor(s[0] * 2), Math.floor(s[1] * 4), c);
+      };
+      // floor: a dotted lattice that fades with distance
+      for (let gx = -6; gx <= 6; gx += 0.5)
+        for (let gz = -6; gz <= 6; gz += 0.5) {
+          const r = Math.hypot(gx, gz);
+          if (r > 6) continue;
+          dot(P([gx, 0, gz]), rgb([150, 146, 138], 0.18 + 0.4 * (1 - r / 6)));
         }
+      // draw far to near so close vehicles win their cells
+      const order = [...Array(N).keys()].map(i => [i, P(pos[i])[2]] as [number, number]).sort((a, b) => b[1] - a[1]);
+      for (const [i] of order) {
+        const col = PALETTE[(i / TEAM) | 0];
+        const x = pos[i];
+        dot(P([x[0], 0, x[2]]), "#57534b");
+        const tr = trail[i];
+        for (let k = 0; k < tr.length - 1; k++) dot(P(tr[k]), rgb(col, 0.15 + (0.5 * k) / tr.length));
+        // a quadrotor: hub plus four rotors, drawn in world space so it turns with the view
+        const r = 0.16;
+        const s0 = P(x);
+        const near = Math.max(0, Math.min(1, (cam.dist + 3.5 - s0[2]) / 7));
+        const c = rgb(col, 0.7 + 0.5 * near);
+        for (const [ox, oz] of [[r, r], [-r, r], [r, -r], [-r, -r]]) {
+          dot(P([x[0] + ox, x[1], x[2] + oz]), c);
+          dot(P([x[0] + ox / 2, x[1], x[2] + oz / 2]), rgb(col, 0.5));
+        }
+        dot(s0, "#fff6e8");
       }
-      scene.resolve(p, { edges: false, x1: p.cols - side });
       const tx = p.cols - side + 1;
       p.text(tx, 2, "formation control · teams", C.acc);
       p.text(tx, 3, `${N} vehicles · ${NT} teams of ${TEAM}`, C.dim);

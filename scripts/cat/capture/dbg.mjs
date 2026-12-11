@@ -7,7 +7,7 @@ const ctx = await browser.newContext({ viewport: { width: +(E.VW||1440), height:
 await ctx.addInitScript(t => { localStorage.setItem("site-mode", "terminal"); localStorage.setItem("site-theme", t); }, E.THEME || "dark");
 const page = await ctx.newPage();
 page.on("pageerror", e => console.log("ERR", String(e).slice(0, 300))); page.on("console", m => { if (m.type() === "error" || m.text().startsWith("DBG")) console.log("C:", m.text().slice(0, 300)); });
-await page.goto(`http://127.0.0.1:5180${E.PATHN || "/about"}?cat=${E.CONCEPT || "desk"}`, { waitUntil: "networkidle" });
+await page.goto(`http://127.0.0.1:${E.PORT || 5182}${E.PATHN || "/about"}?cat=${E.CONCEPT || "desk"}`, { waitUntil: "networkidle" });
 await page.waitForFunction(() => window.__yarncat, null, { timeout: 20000 });
 await page.evaluate(fs.readFileSync(new URL("./put.js", import.meta.url), "utf8"));
 const code = fs.readFileSync(E.SCRIPT, "utf8");
