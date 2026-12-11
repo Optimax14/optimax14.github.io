@@ -370,7 +370,7 @@ export function fleetDemo(): Demo {
   const toWorld = (cx: number, cy: number): V2 => [(cx * 2 - geom.ox) / geom.S - worldW / 2, (cy * 4 - geom.oy) / geom.S - worldH / 2];
 
   return {
-    rows: 44,
+    rows: 40,
     fontSize: 10,
     keys: "s: split largest-η team · p: irregular / designed · f: next formation · a: auto-refine · drag: move the reference · q: quit",
     status() {

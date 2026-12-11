@@ -288,6 +288,7 @@ export const research: ResearchRecord[] = [
       "A layered architecture for multi-agent coordination: cellular sheaves encode what agents must agree on, and a conic-constrained harmonic extension turns that into feasible references for each agent.",
     contribution:
       "CellularSheaves.jl provides the companion software; I contributed its numerical and control components.",
+    highlight: { value: "727×", label: "faster warm re-solve than sheaf diffusion, 571 agents" },
     links: [
       { label: "PDF", href: "/papers/kadosh-layered-control-cellular-sheaves.pdf" },
       {
@@ -317,6 +318,7 @@ export const research: ResearchRecord[] = [
       "A lightweight U-Net predicts local coverage gain from partial maps and steers memory- and structure-aware planning for indoor exploration.",
     contribution:
       "I contributed to the simulated exploration dataset of roughly one million labeled samples and to the coverage-gain model.",
+    highlight: { value: "25%", label: "shorter paths to 99% coverage than every baseline" },
     links: [
       { label: "Code", href: "https://github.com/IRVLUTD/IntelX" },
       { label: "Project & demo", href: "https://irvlutd.github.io/IntelX/" },
@@ -388,7 +390,7 @@ export const research: ResearchRecord[] = [
     year: 2026,
     summary:
       "An experimental study of how task rotation and cognitive workload affect mental fatigue, errors and completion times. NSF REU work at Clemson.",
-    links: [],
+    links: [{ label: "Poster", href: "/papers/hcore-mental-fatigue-poster.pdf" }],
     media: {
       src: "research/hcore/legos.webp",
       width: 1400,

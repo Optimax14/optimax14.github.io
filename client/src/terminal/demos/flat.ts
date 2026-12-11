@@ -73,7 +73,7 @@ export function gearDemo(): Demo {
   const pct = (L: number) => (100 * sepCount.slice(0, L).reduce((a, b) => a + b, 0)) / n;
   const domCol = PALETTE.map(c => rgb(c, 0.8));
   return {
-    rows: 24,
+    rows: 30,
     keys: "←/→: level · r: replay · q: quit",
     status: () => `nd gear · ${n.toLocaleString()} vertices · level ${level}/${levels} · separators ${pct(level).toFixed(1)}%`,
     summary: () => `${levels} levels, ${pct(levels).toFixed(1)}% of vertices in separators. On the GPU, every block at a level is cut at once.`,
@@ -99,7 +99,7 @@ export function gearDemo(): Demo {
         p.dot(X[v] + ox, Y[v] + oy, col);
       }
       const tx = Math.min(p.cols - 26, ((ox + GW) >> 1) + 6);
-      p.text(tx, 3, "nested dissection", C.ink);
+      p.text(tx, 3, "nested dissection", C.acc);
       p.text(tx, 5, "cut the mesh in two,", C.dim);
       p.text(tx, 6, "recurse on each half,", C.dim);
       p.text(tx, 7, "number the cuts last.", C.dim);
@@ -145,7 +145,7 @@ export function spyDemo(mdFirst = true): Demo {
     p.text(ox + 10, oy + Math.ceil(n / 4) + 1, `/ ${s.total}`, C.dim);
   };
   return {
-    rows: 33,
+    rows: 31,
     keys: "space: replay · q: quit",
     status: () => `spy · 5-point Laplacian of a ${K}×${K} grid · column ${Math.min(step, n)}/${n} factored`,
     summary: () => `same matrix, same answer: ${A.total} fill entries in row order, ${B.total} with minimum degree.`,
@@ -232,7 +232,7 @@ export function updateDemo(): Demo {
         for (const i of col[j]) p.dot(ox * 2 + j, oy * 4 + i, hot.has(j) ? C.acc : "#8e887c");
       }
       const tx = ox + w + 5;
-      p.text(tx, 3, "A changes in one place.", C.ink);
+      p.text(tx, 3, "A changes in one place.", C.acc);
       p.text(tx, 5, "refactor     " + n + " columns", C.dim);
       p.text(tx, 6, "update       " + touched + " columns", C.acc);
       const bar = 30;

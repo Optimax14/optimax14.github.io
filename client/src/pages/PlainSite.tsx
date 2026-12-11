@@ -4,6 +4,7 @@
 import SocialLinks from "@/components/SocialLinks";
 import ThemedLogo from "@/components/ThemedLogo";
 import type { ReactNode } from "react";
+import { ResultLine } from "@/components/ResearchContent";
 import {
   asset,
   cv,
@@ -152,6 +153,7 @@ function Paper({ record }: { record: ResearchRecord }) {
         <p className="ps-venue">
           <em>{record.venue}</em>
         </p>
+        <ResultLine record={record} />
         <LinkRow links={record.links} />
         <p className="ps-summary">{record.summary}</p>
         {record.contribution && <p className="ps-note">{record.contribution}</p>}

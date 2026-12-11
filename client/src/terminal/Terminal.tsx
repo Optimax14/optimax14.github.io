@@ -10,7 +10,7 @@ import { registerTerminal } from "./bus";
 type Entry =
   | { id: number; kind: "echo"; text: string }
   | { id: number; kind: "line"; line: Line }
-  | { id: number; kind: "figure"; figure: { src: string; mask?: string; alt: string }; lines: Line[] }
+  | { id: number; kind: "figure"; figure: { src: string; mask?: string; alt: string; ratio?: number }; lines: Line[] }
   | { id: number; kind: "demo"; demo: Demo; name: string };
 
 let uid = 0;
@@ -43,7 +43,7 @@ function Segs({ line, onCmd }: { line: Line; onCmd: (c: string) => void }) {
   );
 }
 
-const INTROS = ["nd knot", "fleet", "armor"];
+const INTROS = ["cloth", "nd knot", "fleet", "armor"];
 
 export default function Terminal({
   onPlain,
@@ -164,9 +164,9 @@ export default function Terminal({
       for (let i = 1; i <= cmd.length; i++) {
         if (cancelled || touched.current) return false;
         setValue(cmd.slice(0, i));
-        await sleep(55 + Math.random() * 45);
+        await sleep(110 + Math.random() * 70);
       }
-      await sleep(260);
+      await sleep(650);
       if (cancelled || touched.current) return false;
       setValue("");
       setTyping(false);
@@ -175,10 +175,11 @@ export default function Terminal({
     };
     (async () => {
       push({ id: uid++, kind: "line", line: [{ t: "Last login: " + new Date().toDateString() + " on ttys001", c: "d" }] });
-      await sleep(700);
+      push({ id: uid++, kind: "line", line: [{ t: "# a live terminal. type a command, ask a question in plain English, or click anything underlined.", c: "d" }] });
+      await sleep(1600);
       if (!(await typeOut("whoami"))) return setTyping(false);
       // let the portrait land before moving on
-      await sleep(3400);
+      await sleep(4500);
       if (!(await typeOut(INTROS[Math.floor(Math.random() * INTROS.length)]))) return setTyping(false);
     })();
     return () => {
@@ -280,7 +281,7 @@ export default function Terminal({
             </div>
           ) : e.kind === "figure" ? (
             <div key={e.id} className="t-figure">
-              <AsciiPhoto src={e.figure.src} mask={e.figure.mask} alt={e.figure.alt} ratio={1} loop={false} fine />
+              <AsciiPhoto src={e.figure.src} mask={e.figure.mask} alt={e.figure.alt} ratio={e.figure.ratio ?? 1} loop={false} fine />
               <div className="t-figure-text">
                 {e.lines.map((line, i) => (
                   <div key={i} className="t-line">

@@ -95,6 +95,7 @@ export default function AsciiPhoto({
       gxw = er.width / Math.max(1, gr.width);
       cells = [];
       wash = [];
+      layer = null;
       // stretch each photo's own luminance range (2nd–98th percentile) to the full ramp
       const lums: number[] = [];
       for (let i = 0; i < cols * rows; i++) lums.push((0.2126 * d[4 * i] + 0.7152 * d[4 * i + 1] + 0.0722 * d[4 * i + 2]) / 255);
@@ -133,32 +134,65 @@ export default function AsciiPhoto({
     };
 
     let phase = 0, loop = false;
-    const draw = () => {
-      const W = el.clientWidth, H = el.clientHeight;
-      ctx.clearRect(0, 0, W, H);
-      ctx.textBaseline = "top";
+    // the full ASCII image is rendered once into an offscreen layer; each frame only copies
+    // runs of cells from it at their current opacity (a few drawImage calls instead of
+    // thousands of fillText calls), so the loop stays cheap while the page scrolls
+    let layer: HTMLCanvasElement | null = null;
+    const cellRect = (x: number, y: number, n = 1) => {
+      const rx = Math.round(x * cw * dpr) / dpr, ry = Math.round(y * chH * dpr) / dpr;
+      return [rx, ry, Math.round((x + n) * cw * dpr) / dpr - rx, Math.round((y + 1) * chH * dpr) / dpr - ry];
+    };
+    const renderLayer = () => {
+      layer = document.createElement("canvas");
+      layer.width = c.width;
+      layer.height = c.height;
+      const lc = layer.getContext("2d")!;
+      lc.setTransform(dpr, 0, 0, dpr, 0, 0);
+      lc.font = ctx.font;
+      lc.textBaseline = "top";
       const bg = getComputedStyle(el).getPropertyValue("--ap-bg").trim() || "#000";
       for (let i = 0; i < cells.length; i++) {
-        const cell = cells[i];
-        // each cell fades out over a short window around its own threshold
-        const a = Math.min(Math.max(0, Math.min(1, (cell.t - p) * 5 + 1)), loop ? loopAlpha(phase, cell.gt) : 1);
-        if (a <= 0) continue;
-        const x = (i % cols) * cw, y = Math.floor(i / cols) * chH;
-        // snap cell rects to device pixels so neighbours share edges exactly (no seams)
-        const rx = Math.round(x * dpr) / dpr, ry = Math.round(y * dpr) / dpr;
-        const rw = Math.round((x + cw) * dpr) / dpr - rx, rh = Math.round((y + chH) * dpr) / dpr - ry;
-        ctx.globalAlpha = a;
-        ctx.fillStyle = bg;
-        ctx.fillRect(rx, ry, rw, rh);
+        const cell = cells[i], x = i % cols, y = Math.floor(i / cols);
+        const [rx, ry, rw, rh] = cellRect(x, y);
+        lc.globalAlpha = 1;
+        lc.fillStyle = bg;
+        lc.fillRect(rx, ry, rw, rh);
         if (wash[i]) {
-          ctx.fillStyle = wash[i];
-          ctx.fillRect(rx, ry, rw, rh);
+          lc.fillStyle = wash[i];
+          lc.fillRect(rx, ry, rw, rh);
         }
         if (cell.ch !== " ") {
-          ctx.globalAlpha = a * Math.min(1, cell.m * 1.4);
-          ctx.fillStyle = cell.col;
-          ctx.fillText(cell.ch, x, y);
+          lc.globalAlpha = Math.min(1, cell.m * 1.4);
+          lc.fillStyle = cell.col;
+          lc.fillText(cell.ch, x * cw, y * chH);
         }
+      }
+    };
+    const draw = () => {
+      if (!layer) renderLayer();
+      const W = el.clientWidth, H = el.clientHeight;
+      ctx.clearRect(0, 0, W, H);
+      for (let y = 0; y < rows; y++) {
+        let x0 = 0, q0 = -1;
+        const flush = (x1: number) => {
+          if (q0 <= 0 || x1 <= x0) return;
+          const [rx, ry, rw, rh] = cellRect(x0, y, x1 - x0);
+          ctx.globalAlpha = q0;
+          ctx.drawImage(layer!, rx * dpr, ry * dpr, rw * dpr, rh * dpr, rx, ry, rw, rh);
+        };
+        for (let x = 0; x < cols; x++) {
+          const cell = cells[y * cols + x];
+          if (!cell) break;
+          // each cell fades out over a short window around its own threshold
+          const a = Math.min(Math.max(0, Math.min(1, (cell.t - p) * 5 + 1)), loop ? loopAlpha(phase, cell.gt) : 1);
+          const q = Math.round(a * 16) / 16;
+          if (q !== q0) {
+            flush(x);
+            x0 = x;
+            q0 = q;
+          }
+        }
+        flush(cols);
       }
       ctx.globalAlpha = 1;
     };

@@ -1,11 +1,11 @@
 import { runInTerminal } from "./bus";
 
 const ROW: [string, string, string][] = [
+  ["solvers", "cloth", "tear it; the factor updates in place"],
   ["solvers", "nd knot", "nested dissection, in 3D"],
   ["solvers", "paths", "shortest paths as sparse LU"],
-  ["solvers", "update", "update a factor in place"],
-  ["control", "sheaf", "agents on a cellular sheaf"],
   ["control", "fleet", "96 vehicles, planned as teams"],
+  ["control", "sheaf", "agents on a cellular sheaf"],
   ["robots", "armor", "a robot that walks on its arm"],
 ];
 

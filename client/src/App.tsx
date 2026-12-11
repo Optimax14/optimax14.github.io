@@ -1,6 +1,6 @@
 import { GitHubIcon, LinkedInIcon, ScholarIcon } from "@/components/SocialLinks";
 import { Route, Switch, useLocation, Link } from "wouter";
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState } from "react";
 import ErrorBoundary from "./components/ErrorBoundary";
 import Navigation from "./components/Navigation";
 import Home from "./pages/Home";
@@ -53,6 +53,7 @@ const PLAIN_ANCHOR: Record<string, string> = {
 
 function Body({ path }: { path: string }) {
   const { mode, ready } = useMode();
+  const [catConcept] = useState(catDev);
   const plainPage = mode === "plain" && !OWN_PAGE.some(p => path.startsWith(p));
   useEffect(() => {
     // wait until the saved mode is known, or the plain page scrolls before fun mode replaces it
@@ -63,7 +64,7 @@ function Body({ path }: { path: string }) {
   if (plainPage) return <PlainSite />;
   return (
     <>
-      {mode === "terminal" && catDev() && <YarnCat path={path} />}
+      {mode === "terminal" && catConcept && <YarnCat path={path} />}
       <main id="main" tabIndex={-1}>
         <Switch>
           <Route path="/" component={Home} />
@@ -84,13 +85,22 @@ function Body({ path }: { path: string }) {
   );
 }
 
-/** the cat is still in the workshop: only with ?cat=1 (remembered) or localStorage cat-dev=1 */
-function catDev() {
+/** the cat is still in the workshop: two prototypes, only with ?cat=desk or ?cat=diorama
+ *  (remembered in localStorage "cat-dev"); any other ?cat= value turns it off again */
+type CatConcept = "desk" | "diorama";
+function catDev(): CatConcept | null {
   try {
-    if (new URLSearchParams(location.search).get("cat") === "1") localStorage.setItem("cat-dev", "1");
-    return localStorage.getItem("cat-dev") === "1";
+    const q = new URLSearchParams(location.search).get("cat");
+    if (q !== null) {
+      if (q === "desk" || q === "diorama") localStorage.setItem("cat-dev", q);
+      else localStorage.removeItem("cat-dev");
+    }
+    // a desktop toy: nothing of it is mounted (or loaded) on narrow or touch-first screens
+    if (window.innerWidth < 768 || window.matchMedia("(pointer: coarse)").matches) return null;
+    const v = localStorage.getItem("cat-dev");
+    return v === "desk" || v === "diorama" ? v : null;
   } catch {
-    return false;
+    return null;
   }
 }
 
