@@ -5,6 +5,7 @@ import { gearDemo, spyDemo, updateDemo } from "./demos/flat";
 import { armorDemo } from "./demos/armor";
 import { ask, hasAssistant, looksLikeQuestion } from "./ask";
 import { fleetDemo } from "./demos/fleet";
+import { fleetMpcDemo } from "./demos/fleetMpc";
 import { exploreDemo } from "./demos/explore";
 import { rpxDemo } from "./demos/rpx";
 import { pathsDemo } from "./demos/paths";
@@ -129,7 +130,7 @@ const statusTag = (s: PublicationStatus) =>
 
 export const COMMANDS = [
   "help", "whoami", "neofetch", "ls", "open", "papers", "cv", "contact",
-  "nd knot", "nd gear", "spy natural", "spy md", "update", "paths", "cloth", "sheaf", "fleet", "armor", "explore", "rpx",
+  "nd knot", "nd gear", "spy natural", "spy md", "update", "paths", "cloth", "sheaf", "fleet", "fleet mpc", "armor", "explore", "rpx",
   "cd research", "cd publications", "cd about",
   "clear", "history", "plain",
 ];
@@ -143,7 +144,7 @@ export function run(input: string): Result {
       return {
         lines: [
           [k("solvers    "), cmd("nd knot"), d(" · "), cmd("nd gear"), d(" · "), cmd("spy md"), d(" · "), cmd("update"), d(" · "), cmd("paths"), d(" · "), cmd("cloth")],
-          [k("control    "), cmd("sheaf"), d(" · "), cmd("fleet")],
+          [k("control    "), cmd("sheaf"), d(" · "), cmd("fleet"), d(" · "), cmd("fleet mpc")],
           [k("robots     "), cmd("armor"), d(" · "), cmd("explore"), d(" · "), cmd("rpx")],
           [k("ask        "), d("type a question in plain English, e.g. "), cmd("what is emendo?"), d(" · "), cmd("where did he study?")],
           [k("site       "), cmd("cd research"), d(" · "), cmd("cd publications"), d(" · "), cmd("cd about")],
@@ -238,8 +239,8 @@ export function run(input: string): Result {
           [d("there may also be a third cat on this site. it's shy.")],
         ],
       };
+      if (!arg) return summonCat("summon");
       const p = projects.find(p => p.name === arg || p.name.startsWith(arg));
-      if (!arg) return { lines: [[d("usage: open <project> · see "), cmd("ls")]] };
       if (arg === "cv" || arg === "cv.pdf") return run("cv");
       if (!p) return hasAssistant ? { async: () => ask(input) } : { lines: [[`open: ${arg}: no such project · see `, cmd("ls")]] };
       return {
@@ -286,7 +287,9 @@ export function run(input: string): Result {
       return { demo: armorDemo };
     case "fleet":
     case "formation":
-      return { demo: fleetDemo };
+      return { demo: rest[0] === "mpc" ? fleetMpcDemo : fleetDemo };
+    case "teams":
+      return { demo: fleetMpcDemo };
     case "explore":
     case "intelx":
       return { demo: exploreDemo };
@@ -513,6 +516,11 @@ export function run(input: string): Result {
         ],
       };
     }
+    case "yarn":
+      return summonCat("yarn");
+    case "treat":
+    case "treats":
+      return summonCat("treats");
     case "coffee":
     case "brew":
       return { lines: [[k("418", "hl"), d(" I'm a teapot.")]] };
@@ -524,4 +532,18 @@ export function run(input: string): Result {
       if (hasAssistant || rest.length >= 2) return { async: () => ask(input) };
       return { lines: [[`${c}: command not found · try `, cmd("help"), d(" or just ask a question")]] };
   }
+}
+
+/** the shy third cat: only around on desktop, and only when it has been let out (?cat=desk) */
+function summonCat(what: "summon" | "yarn" | "treats"): Result {
+  let here = false;
+  try {
+    here = !!localStorage.getItem("cat-dev") && window.innerWidth >= 768 && !window.matchMedia("(pointer: coarse)").matches;
+  } catch {
+    here = false;
+  }
+  if (!here) return { lines: [[d(what === "summon" ? "no cat here right now. it's shy (and still in the workshop)." : "you hold it out. nobody comes. the cat is still in the workshop.")]] };
+  window.dispatchEvent(new CustomEvent("yarncat:" + what, { detail: { x: window.innerWidth / 2, y: window.innerHeight * 0.6 } }));
+  const say = { summon: "psst psst psst… something stirs in the margins.", yarn: "a ball of red yarn rolls onto the desk.", treats: "you shake the treat jar. ears perk up somewhere." }[what];
+  return { lines: [[d(say)]] };
 }

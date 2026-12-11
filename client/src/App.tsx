@@ -53,7 +53,7 @@ const PLAIN_ANCHOR: Record<string, string> = {
 
 function Body({ path }: { path: string }) {
   const { mode, ready } = useMode();
-  const [catConcept] = useState(catDev);
+  const [catOn] = useState(catDev);
   const plainPage = mode === "plain" && !OWN_PAGE.some(p => path.startsWith(p));
   useEffect(() => {
     // wait until the saved mode is known, or the plain page scrolls before fun mode replaces it
@@ -64,7 +64,7 @@ function Body({ path }: { path: string }) {
   if (plainPage) return <PlainSite />;
   return (
     <>
-      {mode === "terminal" && catConcept && <YarnCat path={path} />}
+      {mode === "terminal" && catOn && <YarnCat path={path} />}
       <main id="main" tabIndex={-1}>
         <Switch>
           <Route path="/" component={Home} />
@@ -85,22 +85,21 @@ function Body({ path }: { path: string }) {
   );
 }
 
-/** the cat is still in the workshop: two prototypes, only with ?cat=desk or ?cat=diorama
- *  (remembered in localStorage "cat-dev"); any other ?cat= value turns it off again */
-type CatConcept = "desk" | "diorama";
-function catDev(): CatConcept | null {
+/** the cat is still in the workshop: only with ?cat=desk (remembered in localStorage "cat-dev";
+ *  ?cat=diorama, the retired room prototype, means the same); any other ?cat= value turns it off */
+function catDev(): boolean {
   try {
     const q = new URLSearchParams(location.search).get("cat");
     if (q !== null) {
-      if (q === "desk" || q === "diorama") localStorage.setItem("cat-dev", q);
+      if (q === "desk" || q === "diorama") localStorage.setItem("cat-dev", "desk");
       else localStorage.removeItem("cat-dev");
     }
     // a desktop toy: nothing of it is mounted (or loaded) on narrow or touch-first screens
-    if (window.innerWidth < 768 || window.matchMedia("(pointer: coarse)").matches) return null;
+    if (window.innerWidth < 768 || window.matchMedia("(pointer: coarse)").matches) return false;
     const v = localStorage.getItem("cat-dev");
-    return v === "desk" || v === "diorama" ? v : null;
+    return v === "desk" || v === "diorama";
   } catch {
-    return null;
+    return false;
   }
 }
 

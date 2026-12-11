@@ -112,7 +112,8 @@ export default {
 
     // split off a trailing "RUN: <command>" / "TRY: <command>" line; only listed commands are allowed
     let run, suggest;
-    const m = text.match(/\n?\s*(RUN|TRY):\s*(.+?)\s*$/i);
+    // only a final line that starts with RUN:/TRY: counts; "you can try: …" mid-sentence must stay text
+    const m = text.match(/(?:^|\n)[ \t]*(RUN|TRY):[ \t]*([^\n]+?)[ \t]*$/);
     if (m) {
       text = text.slice(0, m.index).trim();
       const want = m[2].replace(/^[`"'“”]+|[`"'“”]+$/g, "").trim().toLowerCase();

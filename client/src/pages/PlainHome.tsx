@@ -141,6 +141,7 @@ const thumbs: Record<string, string> = {
   intelx: "research/intelx/fig1.webp",
   "formation-mpc": "research/team-mpc/thumb.webp",
   "minimum-degree": "media/sparsity.svg",
+  "mental-fatigue": "research/hcore/legos.webp",
 };
 const paperOrder = [
   "rpx",
