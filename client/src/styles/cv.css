@@ -1,0 +1,706 @@
+/* Web CV (/cv). Reuses the site tokens from index.css. */
+
+.page.cv-page {
+  max-width: 66rem;
+  padding-right: 32px;
+}
+
+/* ── header ── */
+.cv-header {
+  padding-bottom: 28px;
+  border-bottom: 1px solid var(--ink);
+}
+.cv-eyebrow {
+  color: var(--soft);
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  margin: 0 0 14px;
+}
+.cv-eyebrow::before {
+  content: "";
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--accent);
+  margin-right: 8px;
+  vertical-align: 0.08em;
+}
+.page.cv-page h1 {
+  font-size: clamp(2.5rem, 5.4vw, 3.6rem);
+  letter-spacing: -0.035em;
+  margin: 0 0 0.18em;
+}
+.cv-role {
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 1.22rem;
+  color: var(--soft);
+  margin: 0 0 14px;
+}
+.cv-contact {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 0;
+  font-size: 0.9rem;
+  color: var(--soft);
+}
+.cv-contact li:not(:last-child)::after {
+  content: "/";
+  color: var(--faint);
+  margin: 0 0.7em;
+}
+.cv-contact a {
+  color: var(--ink);
+  text-decoration-color: var(--faint);
+}
+.cv-contact a:hover {
+  color: var(--accent);
+  text-decoration-color: currentColor;
+}
+
+.cv-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 24px;
+}
+.cv-toggle {
+  display: inline-flex;
+  padding: 3px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  font-family: var(--mono);
+  font-size: 0.76rem;
+}
+.cv-toggle a {
+  padding: 5px 16px;
+  border-radius: 99px;
+  color: var(--soft);
+  text-decoration: none;
+  transition:
+    color 0.2s,
+    background-color 0.2s;
+}
+.cv-toggle a:hover {
+  color: var(--ink);
+}
+.cv-toggle a[aria-current="page"] {
+  background: var(--ink);
+  color: var(--paper);
+}
+.cv-download {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 15px;
+  border: 1px solid var(--accent);
+  border-radius: 99px;
+  color: var(--accent);
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  text-decoration: none;
+  transition:
+    color 0.2s,
+    background-color 0.2s;
+}
+.cv-download:hover {
+  background: var(--accent);
+  color: var(--paper);
+}
+.cv-download-meta {
+  padding-left: 8px;
+  border-left: 1px solid currentColor;
+}
+
+/* ── sections: label column + content ── */
+.cv-section {
+  display: grid;
+  grid-template-columns: 12.5rem minmax(0, 1fr);
+  gap: 0 48px;
+  padding: 30px 0 22px;
+  border-bottom: 1px solid var(--line);
+}
+.cv-section:last-child {
+  border-bottom: 0;
+}
+.page.cv-page .cv-section h2 {
+  position: sticky;
+  top: 84px;
+  align-self: start;
+  margin: 0;
+  padding-top: 3px;
+  font-family: var(--mono);
+  font-size: 0.74rem;
+  font-weight: 500;
+  letter-spacing: 0.08em;
+  line-height: 1.5;
+  text-transform: uppercase;
+  color: var(--ink);
+}
+.cv-body {
+  min-width: 0;
+}
+
+/* ── entries ── */
+.cv-entry {
+  margin: 0 -14px 8px;
+  padding: 8px 14px 10px;
+  border-radius: 8px;
+  transition: background-color 0.2s;
+}
+.cv-entry:hover {
+  background: color-mix(in srgb, var(--ink) 3.5%, transparent);
+}
+.cv-entry:hover .cv-date {
+  color: var(--accent);
+}
+.cv-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 2px 20px;
+}
+.page.cv-page .cv-title {
+  flex: 1 1 18rem;
+  min-width: 0;
+  margin: 0;
+  font-size: 1.02rem;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+  line-height: 1.4;
+}
+.cv-org {
+  font-weight: 400;
+  color: var(--soft);
+}
+.cv-org::before {
+  content: "·";
+  color: var(--faint);
+  margin: 0 0.45em;
+}
+.cv-date {
+  flex: 0 0 auto;
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  color: var(--soft);
+  white-space: nowrap;
+  text-align: right;
+  transition: color 0.2s;
+}
+.cv-sub {
+  flex: 1 1 18rem;
+  margin: 1px 0 0;
+  font-family: var(--serif);
+  font-style: italic;
+  font-size: 1.04rem;
+}
+.cv-text {
+  margin: 4px 0 0;
+  font-size: 0.94rem;
+  line-height: 1.58;
+  color: color-mix(in srgb, var(--ink) 82%, var(--paper));
+  max-width: 44rem;
+}
+.cv-links {
+  font-family: var(--mono);
+  font-size: 0.76rem;
+}
+.cv-lead {
+  margin: 0;
+  font-family: var(--serif);
+  font-size: 1.24rem;
+  line-height: 1.5;
+  max-width: 40rem;
+}
+
+/* ── publications ── */
+.cv-pubgroup + .cv-pubgroup {
+  margin-top: 22px;
+}
+.page.cv-page .cv-subhead {
+  margin: 4px 0 10px;
+  font-family: var(--serif);
+  font-style: italic;
+  font-weight: 400;
+  font-size: 1.08rem;
+  letter-spacing: 0;
+  color: var(--soft);
+}
+.cv-pubs {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.cv-pubs li {
+  position: relative;
+  margin: 0 -14px 6px;
+  padding: 8px 14px 10px calc(14px + 2.6em);
+  border-radius: 8px;
+  font-size: 0.94rem;
+  line-height: 1.5;
+  transition: background-color 0.2s;
+}
+.cv-pubs li:hover {
+  background: color-mix(in srgb, var(--ink) 3.5%, transparent);
+}
+.cv-pubs li::before {
+  content: "[" counter(list-item) "]";
+  position: absolute;
+  left: 14px;
+  top: 10px;
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  color: var(--soft);
+}
+.cv-pubs li:hover::before {
+  color: var(--accent);
+}
+.cv-pub-title,
+.cv-pub-authors,
+.cv-pub-venue {
+  display: block;
+}
+.cv-pub-title {
+  font-weight: 600;
+  font-size: 1rem;
+  letter-spacing: -0.01em;
+  line-height: 1.4;
+  margin-bottom: 2px;
+}
+.cv-pub-venue {
+  color: var(--soft);
+}
+.cv-pub-venue .resource-links {
+  font-family: var(--mono);
+  font-size: 0.76rem;
+  margin-left: 0.3em;
+}
+
+/* ── skills ── */
+.cv-skills {
+  margin: 0;
+  display: grid;
+  gap: 16px;
+}
+.cv-skills dt {
+  font-weight: 600;
+  font-size: 0.94rem;
+  margin-bottom: 6px;
+}
+.cv-skills dd {
+  margin: 0;
+}
+.cv-skills ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.cv-skills li {
+  padding: 2px 10px;
+  border: 1px solid var(--line);
+  border-radius: 99px;
+  background: var(--panel);
+  font-size: 0.84rem;
+  line-height: 1.6;
+}
+
+/* ── PDF view ── */
+.cv-pdf {
+  margin-top: 24px;
+}
+.cv-pdf-embed {
+  display: block;
+  width: 100%;
+  height: calc(100vh - 110px);
+  min-height: 560px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #fff;
+}
+
+/* ── narrow screens ── */
+@media (max-width: 760px) {
+  .page.cv-page {
+    padding-left: 20px;
+    padding-right: 20px;
+  }
+  .cv-section {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 24px 0 14px;
+  }
+  .page.cv-page .cv-section h2 {
+    position: static;
+    margin-bottom: 10px;
+    color: var(--accent);
+  }
+  .cv-entry,
+  .cv-pubs li {
+    margin-left: 0;
+    margin-right: 0;
+    padding-left: 0;
+    padding-right: 0;
+  }
+  .cv-pubs li {
+    padding-left: 2.4em;
+  }
+  .cv-pubs li::before {
+    left: 0;
+  }
+  .cv-entry:hover,
+  .cv-pubs li:hover {
+    background: none;
+  }
+  .cv-date {
+    margin-left: 0;
+    text-align: left;
+  }
+  .cv-lead {
+    font-size: 1.12rem;
+  }
+  .cv-contact {
+    gap: 6px 18px;
+  }
+  .cv-contact li:not(:last-child)::after {
+    content: none;
+  }
+  .cv-pdf-embed {
+    height: 75vh;
+  }
+}
+
+/* ── print: just the document, black on white ── */
+@media print {
+  :root:has(.cv-page) {
+    --paper: #fff;
+    --panel: #fff;
+    --ink: #000;
+    --soft: #333;
+    --faint: #999;
+    --line: #ccc;
+    --accent: #000;
+  }
+  :root:has(.cv-page) body {
+    background: #fff;
+    color: #000;
+    font-size: 10.5pt;
+  }
+  :root:has(.cv-page) :is(.site-header, .site-footer, .skip-link, .ambient, .dock-button, .dock-drawer),
+  .cv-toolbar {
+    display: none !important;
+  }
+  .page.cv-page {
+    max-width: none;
+    padding: 0;
+  }
+  .page.cv-page::after {
+    display: none;
+  }
+  .cv-header {
+    padding-bottom: 12px;
+  }
+  .page.cv-page h1 {
+    font-size: 24pt;
+  }
+  .cv-section {
+    grid-template-columns: 9rem minmax(0, 1fr);
+    gap: 0 20px;
+    padding: 12px 0 6px;
+  }
+  .page.cv-page .cv-section h2 {
+    position: static;
+  }
+  .cv-entry,
+  .cv-pubs li {
+    break-inside: avoid;
+    margin-bottom: 2px;
+    padding-top: 4px;
+    padding-bottom: 4px;
+  }
+  .cv-page a {
+    color: #000;
+    text-decoration: none;
+  }
+  .cv-skills li {
+    border-color: #bbb;
+  }
+}
+
+/* ───────── the web CV is a sheet of paper on the page, set like the LaTeX PDF ───────── */
+.cv-page .cv-top {
+  max-width: 860px;
+  margin: 0 auto 18px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.cv-page .cv-top .cv-eyebrow {
+  margin: 0;
+}
+.cv-page .cv-top .cv-toolbar {
+  margin: 0;
+}
+.cv-sheet {
+  --cv-ink: #1b1a17;
+  --cv-soft: #4a4842;
+  --cv-rule: #1b1a17;
+  max-width: 860px;
+  margin: 0 auto;
+  background: #fdfcf8;
+  color: var(--cv-ink);
+  padding: 64px 72px 72px;
+  border-radius: 4px;
+  box-shadow:
+    0 1px 0 rgba(0, 0, 0, 0.04),
+    0 24px 60px -20px rgba(0, 0, 0, 0.35);
+  font-size: 15.5px;
+  line-height: 1.42;
+}
+html .cv-sheet,
+html .cv-sheet :is(h1, h2, h3, h4, p, li, a, span, em, strong, ol, div) {
+  font-family: "Newsreader", "Latin Modern Roman", "Computer Modern Serif", Georgia, serif !important;
+  letter-spacing: 0 !important;
+}
+.cv-sheet a {
+  color: var(--cv-ink);
+  text-decoration: underline;
+  text-decoration-color: #b9b4a8;
+  text-underline-offset: 2px;
+}
+.cv-sheet a:hover {
+  color: #c2410c;
+  text-decoration-color: #c2410c;
+}
+.cv-sheet .cv-header {
+  text-align: center;
+  margin: 0 0 22px;
+  padding: 0;
+  border: 0;
+}
+.cv-sheet .cv-header h1 {
+  font-size: 2.1rem;
+  font-weight: 600;
+  color: var(--cv-ink);
+  margin: 0 0 6px;
+  line-height: 1.1;
+}
+.cv-sheet .cv-role {
+  font-style: normal;
+  color: var(--cv-soft);
+  margin: 0 0 4px;
+  font-size: 1rem;
+}
+.cv-sheet .cv-contact {
+  justify-content: center;
+  margin: 0;
+  color: var(--cv-soft);
+}
+.cv-sheet .cv-contact li {
+  color: var(--cv-soft);
+}
+.cv-sheet .cv-doc {
+  margin: 0;
+}
+/* sections: bold heading with a full-width rule under it, body full width */
+.cv-sheet .cv-section {
+  display: block !important;
+  grid-template-columns: none !important;
+  border: 0 !important;
+  padding: 0 !important;
+  margin: 0 0 14px !important;
+}
+.cv-sheet .cv-section > h2 {
+  display: block !important;
+  position: static !important;
+  font-size: 1.18rem !important;
+  font-weight: 600 !important;
+  text-transform: none !important;
+  color: var(--cv-ink) !important;
+  margin: 0 0 8px !important;
+  padding: 0 0 2px !important;
+  border-bottom: 1px solid var(--cv-rule) !important;
+}
+.cv-sheet .cv-section > h2::before,
+.cv-sheet .cv-section > h2::after,
+.cv-sheet h3::before,
+.cv-sheet .cv-title::before {
+  content: none !important;
+  display: none !important;
+}
+.cv-sheet .cv-entry {
+  margin: 0 0 9px !important;
+  padding: 0 !important;
+  border: 0 !important;
+}
+.cv-sheet .cv-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 16px;
+}
+.cv-sheet .cv-title {
+  font-size: 1rem !important;
+  font-weight: 600 !important;
+  color: var(--cv-ink) !important;
+  margin: 0 !important;
+}
+.cv-sheet .cv-org {
+  font-weight: 600;
+  color: var(--cv-ink) !important;
+}
+.cv-sheet .cv-org::before {
+  content: ",";
+  color: var(--cv-ink);
+  margin: 0 0.3em 0 0;
+}
+.cv-sheet .cv-date {
+  font-size: 0.97rem !important;
+  color: var(--cv-ink) !important;
+  white-space: nowrap;
+}
+.cv-sheet .cv-sub {
+  font-style: normal !important;
+  color: var(--cv-ink) !important;
+  margin: 0 !important;
+  font-size: 1rem !important;
+}
+.cv-sheet .cv-text,
+.cv-sheet .cv-lead {
+  color: var(--cv-ink) !important;
+  margin: 0 !important;
+  font-size: 1rem !important;
+}
+.cv-sheet .cv-subhead {
+  font-size: 1.02rem !important;
+  font-weight: 600 !important;
+  font-style: normal !important;
+  color: var(--cv-ink) !important;
+  margin: 8px 0 4px !important;
+}
+.cv-sheet .cv-pubs {
+  padding-left: 0 !important;
+  margin: 0 0 6px !important;
+  list-style: none;
+}
+.cv-sheet .cv-pubs li {
+  margin: 0 0 6px !important;
+  color: var(--cv-ink);
+}
+.cv-sheet .cv-pubs li::marker,
+.cv-sheet .cv-pubs li::before {
+  color: var(--cv-ink) !important;
+}
+.cv-sheet .cv-pub-title,
+.cv-sheet .cv-pub-authors,
+.cv-sheet .cv-pub-venue {
+  display: inline !important;
+  font-size: 1rem !important;
+  font-weight: 400 !important;
+  color: var(--cv-ink) !important;
+}
+.cv-sheet .cv-pub-title::before {
+  content: "\201C";
+}
+.cv-sheet .cv-pub-title::after {
+  content: ".\201D  ";
+}
+.cv-sheet .cv-pub-authors::after {
+  content: ". ";
+}
+.cv-sheet .cv-pub-authors {
+  /* authors come first, as in the PDF */
+}
+.cv-sheet .cv-pubs li {
+  display: list-item;
+  list-style: none;
+  padding: 2px 0 2px 2.4em !important;
+  margin: 0 0 6px !important;
+}
+.cv-sheet .cv-pubs li:hover {
+  background: none;
+}
+.cv-sheet .cv-pubs li::before {
+  left: 0 !important;
+  top: 2px !important;
+  font-size: 1rem !important;
+  font-family: inherit !important;
+}
+.cv-sheet .cv-pubs strong {
+  font-weight: 700 !important;
+  color: var(--cv-ink) !important;
+}
+.cv-sheet .cv-skills {
+  color: var(--cv-ink);
+}
+.cv-sheet :is(strong, b) {
+  font-weight: 600;
+  color: var(--cv-ink);
+}
+@media (max-width: 700px) {
+  .cv-sheet {
+    padding: 32px 20px 40px;
+  }
+  .cv-sheet .cv-row {
+    flex-direction: column;
+    gap: 0;
+  }
+}
+.cv-sheet .authors,
+.cv-sheet .cv-pub-authors * {
+  color: var(--cv-ink) !important;
+}
+.cv-sheet .resource-links a {
+  color: var(--cv-soft);
+}
+/* skills read as plain lists on the sheet, like the PDF */
+.cv-sheet .cv-skills {
+  gap: 4px;
+}
+.cv-sheet .cv-skills > div {
+  display: flex;
+  gap: 0.5em;
+}
+.cv-sheet .cv-skills dt {
+  font-size: 1rem;
+  margin: 0;
+  white-space: nowrap;
+}
+.cv-sheet .cv-skills dt::after {
+  content: ":";
+}
+.cv-sheet .cv-skills ul {
+  display: inline;
+}
+.cv-sheet .cv-skills li {
+  display: inline;
+  padding: 0;
+  border: 0;
+  background: none;
+  font-size: 1rem;
+  color: var(--cv-ink);
+}
+.cv-sheet .cv-skills li:not(:last-child)::after {
+  content: ", ";
+}
+
+/* CV sheet in dark mode: a dark page, same typography */
+html[data-theme="dark"] .cv-sheet {
+  --cv-ink: #ebe7dd;
+  --cv-soft: #aaa69c;
+  --cv-rule: #6a675f;
+  background: #18181b;
+  box-shadow: 0 0 0 1px #2a2a2e, 0 20px 50px -30px #000;
+}
+html[data-theme="dark"] .cv-sheet a { color: var(--cv-ink); }

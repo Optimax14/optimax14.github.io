@@ -11,7 +11,8 @@
     "check": "tsc --noEmit",
     "format": "prettier --write .",
     "test": "vitest run",
-    "test:browser": "node scripts/browser-check.mjs"
+    "test:browser": "node scripts/browser-check.mjs",
+    "cv:facts": "node scripts/cv-facts.mjs"
   },
   "dependencies": {
     "@radix-ui/react-accordion": "^1.2.12",

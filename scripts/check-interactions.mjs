@@ -16,21 +16,22 @@ try {
     const original = requestAnimationFrame;
     window.requestAnimationFrame = callback =>
       original(time => {
-        window.__frames++;
+        // the ambient background animates on purpose; count everything else
+        if (!callback.ambient) window.__frames++;
         callback(time);
       });
   });
-  await page.goto("http://localhost:3000/");
+  await page.goto("http://localhost:3000/about/");
   await page
     .getByRole("status")
     .filter({ hasText: "Drag or arrow keys" })
     .waitFor({ timeout: 10000 });
   await page.getByRole("button", { name: "Reset", exact: true }).click();
   await page.waitForTimeout(350);
-  const rest = await page.locator("canvas").screenshot();
+  const rest = await page.locator("canvas[data-engine]").screenshot();
   await page.getByRole("button", { name: "Wave", exact: false }).click();
   await page.waitForTimeout(1200);
-  const wave = await page.locator("canvas").screenshot();
+  const wave = await page.locator("canvas[data-engine]").screenshot();
   assert.notDeepEqual(
     rest,
     wave,
@@ -41,10 +42,10 @@ try {
   await page.waitForTimeout(1000);
   await page.mouse.move(25, 300);
   await page.waitForTimeout(700);
-  const lookLeft = await page.locator("canvas").screenshot();
+  const lookLeft = await page.locator("canvas[data-engine]").screenshot();
   await page.mouse.move(1400, 300);
   await page.waitForTimeout(700);
-  const lookRight = await page.locator("canvas").screenshot();
+  const lookRight = await page.locator("canvas[data-engine]").screenshot();
   assert.notDeepEqual(
     lookLeft,
     lookRight,
@@ -64,19 +65,19 @@ try {
   const idleFrames = (await page.evaluate(() => window.__frames)) - start;
   assert.equal(idleFrames, 0);
   await page.emulateMedia({ reducedMotion: "reduce" });
-  await page.goto("http://localhost:3000/");
+  await page.goto("http://localhost:3000/research/");
   let homeVideoRequests = 0;
   const trackHomeVideo = r => {
-    if (r.url().endsWith("/showcase.mp4")) homeVideoRequests++;
+    if (r.url().endsWith(".mp4")) homeVideoRequests++;
   };
   page.on("request", trackHomeVideo);
-  assert.equal(await page.locator("video").count(), 0);
+  assert.equal(await page.locator("video:not(details video)").count(), 0);
   assert.equal(homeVideoRequests, 0);
   await page
-    .getByRole("button", { name: "Play video: Same Scene, Different Story" })
+    .getByRole("button", { name: "Play video: ARMoR: CAD, Isaac Lab training, and the real robot" })
     .click();
   await page.waitForFunction(() => {
-    const video = document.querySelector("video");
+    const video = document.querySelector(".inline-figure video");
     return video && video.currentTime > 0 && !video.paused;
   });
   assert.ok(homeVideoRequests > 0);
@@ -86,7 +87,7 @@ try {
   page.on("request", r => {
     if (r.url().endsWith("/showcase.mp4")) videoRequests++;
   });
-  assert.equal(await page.locator("video").count(), 0);
+  assert.equal(await page.locator("video:not(details video)").count(), 0);
   await page.getByRole("button", { name: "Play RPX showcase" }).click();
   await page.waitForFunction(() => {
     const video = document.querySelector("video");

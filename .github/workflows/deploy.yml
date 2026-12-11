@@ -41,6 +41,8 @@ jobs:
         env:
           # Derive base from repository name for project pages (owner/repo)
           GITHUB_REPOSITORY: ${{ github.repository }}
+          # the terminal's "ask" command; a Cloudflare Worker that holds the LLM key (see proxy/)
+          VITE_ASK_ENDPOINT: https://itay-ask.itaykadosh.workers.dev
         run: npm run build
 
       - name: Validate content and Pages output

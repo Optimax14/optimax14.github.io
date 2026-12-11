@@ -42,7 +42,7 @@ try {
         callback(time);
       });
   });
-  await page.goto("http://localhost:3100/");
+  await page.goto("http://localhost:3100/about/");
   const coldStart = Date.now();
   await page.getByRole("button", { name: "Explore Fetch in 3D" }).click();
   await page
@@ -50,14 +50,14 @@ try {
     .filter({ hasText: "Drag or arrow keys" })
     .waitFor({ timeout: 10000 });
   const coldReadyMs = Date.now() - coldStart;
-  const canvas = page.locator("canvas");
+  const canvas = page.locator("canvas[data-engine]");
   await canvas.focus();
   await page.keyboard.press("ArrowRight");
   await page.keyboard.press("+");
   mkdirSync("artifacts", { recursive: true });
   await page.screenshot({ path: "artifacts/fetch-active-1440.png" });
   await page.getByRole("button", { name: "Close 3D viewer" }).click();
-  assert.equal(await page.locator("canvas").count(), 0);
+  assert.equal(await page.locator("canvas[data-engine]").count(), 0);
   const reopenStart = Date.now();
   await page.getByRole("button", { name: "Explore Fetch in 3D" }).click();
   await page
@@ -90,13 +90,13 @@ try {
     };
   });
   const p = await blocked.newPage();
-  await p.goto("http://localhost:3100/");
+  await p.goto("http://localhost:3100/about/");
   await p.getByRole("button", { name: "Explore Fetch in 3D" }).click();
   await p
     .getByRole("status")
     .filter({ hasText: "3D is unavailable" })
     .waitFor();
-  assert.equal(await p.locator("main h1").innerText(), "Itay Kadosh");
+  assert.equal(await p.locator("main h1").innerText(), "About");
   await p.screenshot({
     path: "artifacts/fetch-no-webgl-390.png",
     fullPage: true,
@@ -104,13 +104,13 @@ try {
   const missing = await browser.newContext();
   await missing.route("**/research/fetch/**", r => r.abort());
   const q = await missing.newPage();
-  await q.goto("http://localhost:3100/");
+  await q.goto("http://localhost:3100/about/");
   await q.getByRole("button", { name: "Explore Fetch in 3D" }).click();
   await q
     .getByRole("status")
     .filter({ hasText: "3D is unavailable" })
     .waitFor({ timeout: 5000 });
-  assert.equal(await q.locator("main h1").innerText(), "Itay Kadosh");
+  assert.equal(await q.locator("main h1").innerText(), "About");
   const report = {
     coldReadyMs,
     reopenReadyMs,
