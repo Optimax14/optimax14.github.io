@@ -103,7 +103,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     ch = fs * 1.02;
     L = clamp(W * 0.185, 180, 280);
     sizePass(catPass, L * 1.7, L * 1.45);
-    sizePass(ballPass, L * 0.38, L * 0.38);
+    sizePass(ballPass, L * 0.46, L * 0.46);
     sizePass(jarPass, L * 0.66, L * 0.72);
     sprite.cat = { w: catPass.cols * cw, h: catPass.rows * ch, head: L * 0.7 };
     sprite.ball = { w: ballPass.cols * cw, h: ballPass.rows * ch, head: L * 0.1 };
@@ -115,7 +115,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
       c.style.height = s.h + s.head + "px";
       x.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
-    ball.r = L * 0.112;
+    ball.r = L * 0.15;
     jar.r = L * 0.115;
     jar.h = L * 0.33;
     treatC.width = Math.ceil(TW * dpr);
@@ -172,25 +172,37 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     p.gen++;
   }
 
-  // the yarn: wound strands in three families, so it reads as a ball of yarn and not a sphere
-  const yarnMat = new THREE.MeshStandardMaterial({ color: new THREE.Color(`rgb(${YARN})`), roughness: 0.7, metalness: 0 });
+  // the yarn: strands wound round six axes, a patch of the ball each. The pass does not carry a
+  // picture of it but what the glyphs need: which way the strand under each cell runs on screen
+  // (as a doubled angle, so that it averages) in red and green, and how brightly it is lit in blue
+  const yarnMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, metalness: 0 });
   yarnMat.onBeforeCompile = sh => {
     sh.vertexShader = sh.vertexShader
       .replace("#include <common>", "#include <common>\nvarying vec3 vN0;")
       .replace("#include <begin_vertex>", "#include <begin_vertex>\nvN0 = normalize(position);");
     sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vN0;")
+      .replace("#include <common>", "#include <common>\nvarying vec3 vN0;\nuniform mat4 modelViewMatrix;")
       .replace(
-        "vec4 diffuseColor = vec4( diffuse, opacity );",
-        `vec3 A0 = normalize(vec3(0.35,0.82,0.45)), A1 = normalize(vec3(-0.78,0.18,0.6)), A2 = normalize(vec3(0.52,-0.42,0.74));
-  vec3 C0 = vec3(0.1,0.75,0.65), C1 = vec3(-0.8,-0.2,0.55), C2 = vec3(0.75,-0.35,0.55);
-  vec3 n = vN0; float w0 = dot(n,C0), w1 = dot(n,C1), w2 = dot(n,C2);
-  vec3 A = w0 > w1 && w0 > w2 ? A0 : (w1 > w2 ? A1 : A2);
-  float b1 = max(w0, max(w1, w2)), b2 = w0 + w1 + w2 - b1 - min(w0, min(w1, w2));
-  float lat = asin(clamp(dot(n, A), -1.0, 1.0));
-  float crest = 0.5 + 0.5 * cos(lat * 38.0);
-  float seam = smoothstep(0.0, 0.08, b1 - b2);
-  vec4 diffuseColor = vec4( diffuse * (0.4 + 0.6 * crest) * mix(0.5, 1.0, seam), opacity );`,
+        "#include <dithering_fragment>",
+        `#include <dithering_fragment>
+  {
+    vec3 n = normalize(vN0);
+    vec3 C[6]; vec3 A[6];
+    C[0] = vec3(0.10, 0.75, 0.65); A[0] = vec3(0.35, 0.82, 0.45);
+    C[1] = vec3(-0.80, -0.20, 0.55); A[1] = vec3(-0.78, 0.18, 0.60);
+    C[2] = vec3(0.75, -0.35, 0.55); A[2] = vec3(0.52, -0.42, 0.74);
+    C[3] = vec3(-0.15, -0.70, -0.70); A[3] = vec3(0.60, 0.50, -0.62);
+    C[4] = vec3(0.80, 0.30, -0.52); A[4] = vec3(-0.20, 0.90, 0.38);
+    C[5] = vec3(-0.70, 0.45, -0.55); A[5] = vec3(0.30, -0.25, -0.92);
+    float best = -2.0; vec3 ax = A[0];
+    for (int i = 0; i < 6; i++) { float w = dot(n, normalize(C[i])); if (w > best) { best = w; ax = normalize(A[i]); } }
+    vec3 t = mat3(modelViewMatrix) * cross(ax, n);
+    float l = length(t.xy) / max(1e-4, length(t));
+    vec2 d = l > 1e-3 ? normalize(t.xy) : vec2(1.0, 0.0);
+    vec2 d2 = vec2(d.x * d.x - d.y * d.y, 2.0 * d.x * d.y) * l;
+    float lum = clamp(dot(gl_FragColor.rgb, vec3(0.3333)) * 0.9, 0.0, 1.0);
+    gl_FragColor = vec4(0.5 + 0.5 * d2.x, 0.5 + 0.5 * d2.y, lum, gl_FragColor.a);
+  }`,
       );
   };
   const ballMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 28), yarnMat);
@@ -281,6 +293,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     clipLeft: () => anim?.left() ?? 0,
     clipTime: () => anim?.clipTime() ?? { name: "", t: 0 },
     muzzle: () => muzzlePt,
+    faded: () => prof.faded,
   };
   const syncEnv = () => {
     env.W = W; env.H = H; env.scrollY = scrollY; env.scrollV = scrollV; env.L = L; env.time = time;
@@ -289,7 +302,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
   };
 
   /* ───────── the band: scenery and thread, in document space ───────── */
-  let bandTop = -1e9, bandH = 0, bandDirty = true, bandVersion = -1, threadDrawn = 0;
+  let bandTop = -1e9, bandH = 0, bandDirty = true, bandVersion = -1, threadDrawn = 0, threadN = 0, threadGrew = false;
   const placeBand = () => {
     const docH = world.docH || document.documentElement.scrollHeight;
     layer.style.height = docH + "px";
@@ -323,7 +336,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     const f = ball.pts(world).foot;
     if (!last || Number.isNaN(last.x) || Math.hypot(f.x - last.x, f.y - last.y) > 5) {
       t.push({ x: f.x, y: f.y - 1, t: time });
-      bandDirty = true;
+      threadGrew = true;
     }
     while (t.length && time - t[0].t > THREAD_LIFE) t.shift();
     if (t.length > 3000) t.splice(0, t.length - 3000);
@@ -332,36 +345,60 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     const c = bctx;
     c.setTransform(dpr, 0, 0, dpr, 0, -bandTop * dpr);
     c.clearRect(0, bandTop, W, bandH);
-    const y0 = bandTop, y1 = bandTop + bandH;
     // nothing of the world is drawn: the page looks like the page (slabs only carry the cat)
-    drawThread(c, y0, y1);
+    drawThread(c, bandTop, bandTop + bandH, 1);
     threadDrawn = time;
   };
-  const drawThread = (c: CanvasRenderingContext2D, y0: number, y1: number) => {
+  /** the thread, in glyphs on the page's glyph lattice: strokes that follow the way it runs, two
+   *  cells wide while fresh, thinning and fading as it ages; faint where it crosses words.
+   *  `from`: the first point to draw (a whole redraw starts at 1; while it only grows, the new end) */
+  const cells = new Map<number, number>(); // lattice cell -> glyph code | age step << 8 | faint << 12
+  const STEPS = 9;
+  const drawThread = (c: CanvasRenderingContext2D, y0: number, y1: number, from: number) => {
     const t = thread();
+    threadN = t.length;
     if (t.length < 2) return;
-    c.lineWidth = 1.3;
-    c.lineCap = "round";
-    const steps = 9;
-    for (let b = 0; b < steps; b++) {
-      c.beginPath();
-      let any = false;
-      for (let i = 1; i < t.length; i++) {
-        const a = t[i - 1], p = t[i];
-        if (Number.isNaN(a.x) || Number.isNaN(p.x)) continue;
-        if ((a.y < y0 && p.y < y0) || (a.y > y1 && p.y > y1)) continue;
-        const age = clamp((time - p.t) / THREAD_LIFE, 0, 1);
-        if (Math.min(steps - 1, Math.floor(age * steps)) !== b) continue;
-        c.moveTo(a.x, a.y);
-        c.lineTo(p.x, p.y);
-        any = true;
-      }
-      if (any) {
-        const a = (light ? 0.6 : 0.5) * (1 - (b + 0.5) / steps);
-        c.strokeStyle = col(YARN[0] * (light ? 0.9 : 0.85), YARN[1], YARN[2], a);
-        c.stroke();
+    cells.clear();
+    const mark = (x: number, y: number, g: number, step: number) => {
+      const q = Math.floor(x / cw), r = Math.floor(y / ch);
+      if (q < 0 || q > 4000 || y < y0 || y > y1) return;
+      cells.set(r * 4096 + q, g | (step << 8));
+    };
+    for (let i = Math.max(1, from); i < t.length; i++) {
+      const a = t[i - 1], p = t[i];
+      if (Number.isNaN(a.x) || Number.isNaN(p.x)) continue;
+      if ((a.y < y0 && p.y < y0) || (a.y > y1 && p.y > y1)) continue;
+      const age = clamp((time - p.t) / THREAD_LIFE, 0, 1), step = Math.min(STEPS - 1, Math.floor(age * STEPS));
+      const dx = p.x - a.x, dy = p.y - a.y, len = Math.hypot(dx, dy) || 1;
+      // the stroke for this run of it: along the row, up or down it, or on a slant
+      const flat = Math.abs(dy) * 2.4 < Math.abs(dx), steep = Math.abs(dx) * 2.4 < Math.abs(dy);
+      const g = flat ? 0 : steep ? 1 : dx * dy < 0 ? 2 : 3;
+      const wide = age < 0.1 ? 1 : 0; // right behind the ball: a doubled stroke now and then
+      const n = Math.max(1, Math.ceil(len / (cw * 0.8)));
+      for (let k = 0; k <= n; k++) {
+        const x = a.x + (dx * k) / n, y = a.y + (dy * k) / n;
+        if (wide && (Math.floor(x / cw) + Math.floor(y / ch)) % 3 === 0) {
+          if (flat) mark(x, y - ch, 4, step);
+          else mark(x - cw, y, g, step);
+        }
+        mark(x, y, g, step);
       }
     }
+    c.font = `500 ${fs}px ${mono}`;
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    for (const [key, v] of cells) {
+      const q = key % 4096, r = (key - q) / 4096, g = v & 255, step = v >> 8;
+      const X = (q + 0.5) * cw, Y = (r + 0.5) * ch;
+      if (from > 1) c.clearRect(X - cw / 2, Y - ch / 2, cw, ch); // growing: over what was there
+      const fresh = 1 - (step + 0.5) / STEPS;
+      const a = (light ? 0.95 : 0.9) * (0.18 + 0.82 * fresh) * (world.inText(X, Y) ? 0.3 : 1);
+      const ch1 = g === 0 ? (step > 4 || (q & 1) ? "-" : "~") : g === 1 ? (step > 5 ? ":" : "|") : g === 2 ? "/" : g === 3 ? "\\" : g === 4 ? "~" : "-";
+      const k = light ? 0.78 : 1.05;
+      put(X, Y, ch1, col(YARN[0] * k, YARN[1] * k, YARN[2] * k, a));
+    }
+    flush(c);
+    c.font = font;
   };
 
   /* ───────── render a pass around a foot point, read it back ───────── */
@@ -417,19 +454,23 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     const RW = p.cols * 2, RH = p.rows * 3, b = p.buf;
     const sw = p.cols * cw, sh = p.rows * ch;
     c.setTransform(dpr, 0, 0, dpr, 0, 0);
-    c.clearRect(0, 0, sw, sh + head);
+    c.clearRect(0, 0, el.width / dpr + 1, el.height / dpr + 1); // all of it (the canvas is a part of a pixel taller than the rows)
     c.font = font;
     c.textAlign = "center";
     c.textBaseline = "middle";
     // the sprite's own origin in the document, with headroom for reactions above the cat
     const OX = s.ox, OY = s.oy - head;
     const text = world.text.filter(t => t.x1 > s.ox && t.x0 < s.ox + sw && t.y1 > s.oy && t.y0 < s.oy + sh);
+    // cards, pictures and videos hide what passes behind them (a cat in the hand is in front of everything)
+    const hide = p === catPass && s.hand ? [] : world.blocks.filter(t => t.x1 > s.ox && t.x0 < s.ox + sw && t.y1 > s.oy - head && t.y0 < s.oy + sh);
     const gain = light ? 0.55 : 1.3;
     const backs: number[] = []; // a backing under the solid cells (runs: x, y, width), so what's behind doesn't show through
     const glassy = p === jarPass;
     const furry = p === catPass;
     const inHand = p === catPass && s.hand;
+    const yarny = p === ballPass;
     const mask = p === catPass ? catMask : null;
+    let cells = 0, dim = 0;
     if (mask) {
       if (mask.bits.length !== p.cols * p.rows) mask.bits = new Uint8Array(p.cols * p.rows);
       else mask.bits.fill(0);
@@ -438,6 +479,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     for (let r = 0; r < p.rows; r++) {
       const docY = s.oy + (r + 0.5) * ch;
       const rowT = text.filter(t => docY >= t.y0 && docY <= t.y1);
+      const rowH = hide.filter(t => docY >= t.y0 - ch / 2 && docY <= t.y1 + ch / 2);
       for (let q = 0; q < p.cols; q++) {
         let A = 0, R = 0, G = 0, B = 0, mx = 0, my = 0;
         for (let j = 0; j < 3; j++)
@@ -445,7 +487,9 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
             const k = ((RH - 1 - (r * 3 + j)) * RW + q * 2 + i) * 4;
             const a = b[k + 3] / 255;
             if (!a) continue;
-            A += a; R += b[k]; G += b[k + 1]; B += b[k + 2];
+            A += a;
+            if (yarny) { R += LIN[b[k]] * a; G += LIN[b[k + 1]] * a; B += LIN[b[k + 2]] * a; }
+            else { R += b[k]; G += b[k + 1]; B += b[k + 2]; }
             mx += (i - 0.5) * a; my += (j - 1) * a;
           }
         if (A < 0.35) continue;
@@ -453,6 +497,11 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
         let over = 1;
         // over words the cat is only passing, faintly (in the hand it's in front of everything)
         if (!inHand) for (const t of rowT) if (docX >= t.x0 && docX <= t.x1) { over = 0.2; break; }
+        cells++;
+        if (over < 1) dim++;
+        let hid = false;
+        for (const t of rowH) if (docX >= t.x0 - cw / 2 && docX <= t.x1 + cw / 2) { hid = true; break; }
+        if (hid) { if (over === 1) dim++; continue; }
         const n = A / 6;
         if (over === 1 && n > 0.5) {
           const bx = docX - OX - cw / 2, by = docY - OY - ch / 2, e = backs.length;
@@ -460,6 +509,31 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
           else backs.push(bx, by, cw);
         }
         if (mask && over === 1 && n > 0.3) mask.bits[r * p.cols + q] = 1;
+        if (yarny) {
+          // wound yarn: the glyph follows the strand under the cell, the red carries the light
+          const dx2 = (R / A) * 2 - 1, dy2 = (G / A) * 2 - 1, sh = clamp(B / A, 0, 1);
+          const coh = Math.hypot(dx2, dy2), ang = 0.5 * Math.atan2(dy2, dx2); // -pi/2..pi/2, 0 = along the row, + = rising to the right
+          const lit = light ? 0.4 + 0.55 * sh : 0.62 + 0.9 * sh, hi = light ? 0 : 70 * sh * sh;
+          const a2 = over * s.fade * (n > 0.8 ? 1 : 0.55 + 0.45 * n);
+          const X = docX - OX, Y = docY - OY;
+          let g: string;
+          if (n <= 0.8) {
+            // the rim: round brackets and strokes by where the cell's covered part lies
+            const ax = mx / A, ay = my / A;
+            if (n < 0.3) g = ay > 0.25 ? "," : ay < -0.25 ? "'" : ".";
+            else if (Math.abs(ay) * ch > Math.abs(ax) * cw * 2.2) g = n > 0.55 ? "-" : ay > 0 ? "_" : "`";
+            else g = ax < 0 ? ")" : "(";
+          } else if (coh < 0.3) g = sh > 0.5 ? "@" : "%"; // strands crossing (or running at us): a knot of them
+          else {
+            const t = Math.abs(ang);
+            if (t < 0.36) g = sh > 0.55 ? "=" : (q + r) % 2 ? "~" : "-";
+            else if (t > 1.2) g = docX < s.fx ? "(" : ")";
+            else g = ang > 0 ? "/" : "\\";
+            if (sh < 0.16 && (q + r) % 3 === 0) g = "#"; // deep in the shade the winding closes up
+          }
+          put(X, Y, g, col(YARN[0] * lit + hi, YARN[1] * lit + hi, YARN[2] * lit + hi * 0.8, a2));
+          continue;
+        }
         R = (R / A) * gain; G = (G / A) * gain; B = (B / A) * gain;
         const lum = (0.299 * R + 0.587 * G + 0.114 * B) / 255;
         let tone = -1;
@@ -492,6 +566,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
         }
       }
     }
+    if (furry) prof.faded = cells ? dim / cells : 0; // how much of the cat is over the words (dev checks)
     if (backs.length) {
       c.fillStyle = paper;
       c.globalAlpha = 0.86 * s.fade;
@@ -502,8 +577,14 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     flush(c);
     c.font = font;
     extra();
+    // (and the shadow and the reactions with it)
+    for (const t of hide) { const x = Math.floor(t.x0 - OX) - 1, y = Math.floor(t.y0 - OY) - 1; c.clearRect(x, y, Math.ceil(t.x1 - OX) + 1 - x, Math.ceil(t.y1 - OY) + 1 - y); }
     el.style.transform = `translate3d(${OX}px,${OY}px,0)`;
   };
+
+  /** bytes of an sRGB render target back to the linear values the shader wrote */
+  const LIN = new Float32Array(256);
+  for (let i = 0; i < 256; i++) { const v = i / 255; LIN[i] = v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
 
   /** the cat's last drawn silhouette, cell by cell, for picking it up (document coords) */
   const catMask = { ox: 0, oy: 0, cols: 0, rows: 0, fx: 0, fy: 0, bits: new Uint8Array(0) };
@@ -660,7 +741,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
   /* ───────── frame ───────── */
   // headless test browsers render in software, where async readback lags: let tests opt out
   const sync = import.meta.env.DEV && localStorage.getItem("cat-sync") === "1";
-  const prof = { sim: 0, gl: 0, glyph: 0, band: 0, frames: 0, worst: 0 };
+  const prof = { sim: 0, gl: 0, glyph: 0, band: 0, frames: 0, worst: 0, faded: 0 };
   let raf = 0, last = 0, frameN = 0, lastRender = -1, lastJarRender = -1, jarSig = "";
   const near = (y0: number, y1: number) => y1 > scrollY - H * 0.3 && y0 < scrollY + H * 1.3;
   const restful = new Set(["sit", "look", "sitwrap", "sleep", "loaf", "idle", "groom", "lookup", "knead"]);
@@ -714,8 +795,15 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     const t1 = performance.now();
     prof.sim += t1 - t0;
     // the thread fades slowly: a redraw a second is plenty, more while it grows
-    if (bandDirty && time - threadDrawn > 0.12) { drawBand(); bandDirty = false; }
-    else if (time - threadDrawn > 1 && thread().length) drawBand();
+    // the thread fades slowly: the whole of it is redrawn once a second or so; while it only grows,
+    // just the new end is added
+    if (bandDirty && time - threadDrawn > 0.12) { drawBand(); bandDirty = false; threadGrew = false; }
+    else if (time - threadDrawn > 1.2 && (thread().length || threadN)) { drawBand(); threadGrew = false; }
+    else if (threadGrew) {
+      threadGrew = false;
+      bctx.setTransform(dpr, 0, 0, dpr, 0, -bandTop * dpr);
+      drawThread(bctx, bandTop, bandTop + bandH, Math.max(2, Math.min(threadN, thread().length) - 1));
+    }
     const t2 = performance.now();
     prof.band += t2 - t1;
     if (!anim) return;
@@ -824,7 +912,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     prof.frames++;
     if (t4 - t0 > prof.worst) prof.worst = t4 - t0;
     // the yarn got lost off screen while the cat wants to play: a fresh toss
-    if (ball.lost > 9 && Math.abs(cp.y - (scrollY + H / 2)) < H) { ball.toss(env, rand(0.2, 0.8) * W); }
+    if (ball.lost > 6 && Math.abs(cp.y - (scrollY + H / 2)) < H) { ball.toss(env, rand(0.2, 0.8) * W); }
   };
   let ballSig = "";
 

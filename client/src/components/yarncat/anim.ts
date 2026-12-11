@@ -71,14 +71,25 @@ const smooth = (x: number) => x * x * (3 - 2 * x);
 /* ───────────────────────── shared: springs and world-space bone nudges ───────────────────────── */
 
 const _q = new THREE.Quaternion(), _qp = new THREE.Quaternion(), _qi = new THREE.Quaternion();
+/** the bones the procedural layers turned this frame, with the pose the clips had given them. The
+ *  mixer only writes a bone when its own result changes, so a bone a clip holds still would keep
+ *  last frame's nudge and the next frame would pile another on top (and the unnormalised
+ *  quaternion would grow: the bone, and the mesh on it, swells). They are all put back first. */
+const touched = new Map<THREE.Object3D, THREE.Quaternion>();
+const spare: THREE.Quaternion[] = [];
+function untouch() {
+  touched.forEach((q, b) => { b.quaternion.copy(q); spare.push(q); });
+  touched.clear();
+}
 /** rotate a bone by `angle` about a WORLD axis, on top of whatever pose it has */
 function rotateWorld(b: THREE.Object3D, axis: THREE.Vector3, angle: number) {
   if (!angle) return;
+  if (!touched.has(b)) touched.set(b, (spare.pop() ?? new THREE.Quaternion()).copy(b.quaternion));
   b.parent!.getWorldQuaternion(_qp);
   _qi.copy(_qp).invert();
   _q.setFromAxisAngle(axis, angle);
   // local' = Qp^-1 · R · Qp · local
-  b.quaternion.premultiply(_qp).premultiply(_q).premultiply(_qi);
+  b.quaternion.premultiply(_qp).premultiply(_q).premultiply(_qi).normalize();
   b.updateMatrixWorld(true);
 }
 
@@ -463,6 +474,9 @@ class ClipAnim implements CatAnim {
   clipTime() { const a = this.actions[this.current]; return { name: this.current, t: a ? a.time : 0 }; }
   metres(m: number) { return m / this.len; }
   update(dt: number, c: Ctl) {
+    // every bone the procedural layers nudged last frame goes back to the pose the clips gave it,
+    // before any clip is started (a starting clip records the pose it finds as the bone's rest)
+    untouch();
     this.time += dt;
     const moving = c.act === "move" || (c.act === "crouch" && c.rate > 0.03);
     if (c.act === "move") {

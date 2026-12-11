@@ -29,7 +29,7 @@ LOOK = dict(
     neck=0.72, neck_girth=1.22,  # short thick neck
     head=1.34, head_wide=1.10,   # big round head with cheeks
     ear=1.12, ear_out=0.004,
-    eye=1.75,
+    eye=1.45,
     tail=1.36, tail_girth=1.55,
 )
 
@@ -153,8 +153,8 @@ def reshape(g, look=LOOK):
         c = P2[m].mean(0)
         d = P2[m] - c
         d[:, :2] *= look['eye']
-        d[:, 2] *= 1.15
-        P2[m] = c + d + np.array([sg * 0.002, -0.001, 0.0015])
+        d[:, 2] *= 1.0
+        P2[m] = c + d + np.array([sg * 0.002, -0.001, 0.0003])
     info['eye_centres'] = [P2[em & (P[:, 0] > 0)].mean(0).tolist(), P2[em & (P[:, 0] < 0)].mean(0).tolist()]
     N2 /= np.linalg.norm(N2, axis=1, keepdims=True) + 1e-12
     write_acc(g, M['acc']['POSITION'], P2.astype(np.float32))

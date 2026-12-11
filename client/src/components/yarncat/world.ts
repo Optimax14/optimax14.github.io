@@ -184,7 +184,9 @@ export class World {
         return { ...f, id: this.nextId++ };
       });
 
-    const T = (this.T = L * 0.12);
+    // media and cards lie flat in the desk: nothing climbs them (the cat passes behind them, the
+    // ball bounces off their sides)
+    const T = (this.T = 0);
     const zOf = (docY: number, h: number) => (docY + h * this.cosE) / this.sinE;
     const desk: Omit<Surf, "id"> = { kind: "desk", x0: L * 0.2, x1: W - L * 0.2, z0: zOf(this.headerBottom + sy * 0, 0), z1: zOf(this.docH - 4, 0), h: 0, rect: null, nap: true };
     this.desk = keep(this.desk ? [this.desk] : [], [desk], () => true)[0];
@@ -250,24 +252,35 @@ export class World {
     return null;
   }
   /** the surface a point of the desk plane is on */
-  surfAt(x: number, z: number): Surf { return this.slabAt(x, z) ?? this.desk!; }
+  surfAt(_x: number, _z: number): Surf { return this.desk!; }
   /** the screen rectangle (document coords) a cat of length L standing at a point covers */
   catBox(p: Pt, L: number): Rect {
     // a sitting or turning cat: compact; the spot test uses this
     const w = L * 0.32 * p.k, h = L * 0.46 * p.k;
     return { x0: p.x - w, y0: p.y - h, x1: p.x + w, y1: p.y + L * 0.06 * p.k };
   }
+  /** the screen rectangle the body of a cat standing at a point with heading th covers (the tip of
+   *  the tail left out): long in profile, narrow end-on */
+  bodyBox(p: Pt, L: number, th: number): Rect {
+    const c = Math.cos(th), s = Math.sin(th), a = -0.5 * c, b = 0.37 * c, as = Math.abs(s);
+    return { x0: p.x + L * (Math.min(a, b) - 0.14), x1: p.x + L * (Math.max(a, b) + 0.14), y0: p.y - L * (0.44 + 0.12 * as), y1: p.y + L * (0.06 + (s < 0 ? 0.2 : 0.08) * as) };
+  }
+  /** how much of a box is over the panes, not counting one of them (the slab stood on) */
+  blockCover(r: Rect, except: Rect | null) {
+    let a = 0;
+    for (const t of this.blocks) {
+      if (except && Math.abs(t.x0 - except.x0) < 2 && Math.abs(t.y0 - except.y0) < 2) continue;
+      const w = Math.min(r.x1, t.x1) - Math.max(r.x0, t.x0), h = Math.min(r.y1, t.y1) - Math.max(r.y0, t.y0);
+      if (w > 0 && h > 0) a += w * h;
+    }
+    return Math.min(1, a / Math.max(1, (r.x1 - r.x0) * (r.y1 - r.y0)));
+  }
   /** a dropped cat's feet are at document (x, y): the surface point there, if it may land on it
    *  (a slab's top or the desk; never on words) */
   landAt(x: number, y: number, L: number): { s: Surf; x: number; z: number } | null {
     if (x < L * 0.3 || x > this.W - L * 0.3) return null;
     if (this.inText(x, y) || this.inText(x, y - L * 0.2)) return null;
-    // slabs first, highest wins: the top face holds (x, z) with z from y at height s.h
-    for (const s of this.slabs) {
-      const z = (y + s.h * this.cosE) / this.sinE;
-      if (x >= s.x0 && x <= s.x1 && z >= s.z0 && z <= s.z1) return { s, x, z };
-    }
-    if (this.inBlock(x, y)) return null;
+    if (this.inBlock(x, y) || this.blockCover(this.catBox({ x, y, k: 1 }, L), null) > 0) return null;
     return { s: this.desk!, x, z: this.deskZ(y) };
   }
 }
