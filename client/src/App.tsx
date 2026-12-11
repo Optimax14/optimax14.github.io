@@ -1,3 +1,4 @@
+import { GitHubIcon, LinkedInIcon, ScholarIcon } from "@/components/SocialLinks";
 import { Route, Switch, useLocation, Link } from "wouter";
 import { useEffect, useRef } from "react";
 import ErrorBoundary from "./components/ErrorBoundary";
@@ -12,50 +13,138 @@ import CV from "./pages/CV";
 import { ResourceLinks } from "./components/ResearchContent";
 import { profile, research } from "./data/research";
 import { origin, pageMetadata } from "./data/pages";
-import { logVisit } from "./utils/visitLogger";
+import { installAnalytics, trackPageView } from "./utils/analytics";
+import NotFound from "./pages/NotFound";
+import { ModeProvider, useMode } from "./lib/mode";
+import PlainSite from "./pages/PlainSite";
+import YarnCat from "./components/YarnCat";
+import TerminalDock from "./terminal/TerminalDock";
+import { asset, cv } from "./data/research";
 function LegacyUpdate() {
   const [path] = useLocation();
   const r = research.find(record => record.slug === "autox-semmap")!;
+  const isAutoX = path === "/updates/autox-semmap";
   return (
-    <div className="page-width">
-      <header className="page-header">
-        <p className="eyebrow">Research updates</p>
-        <h1>
-          {path === "/updates/autox-semmap" ? r.shortTitle : "Research, today"}
-        </h1>
-        <p>
-          {path === "/updates/autox-semmap"
-            ? r.summary
-            : "This older update has been retired. Explore my current research, publications, and background below."}
-        </p>
-      </header>
-      {path === "/updates/autox-semmap" && (
-        <>
-          <p>
-            {r.status} · {r.venue} · {r.year}
-          </p>
-          <ResourceLinks links={r.links} />
-        </>
-      )}
-      <div className="resource-links">
-        <Link href="/research">Current research →</Link>
-        <Link href="/publications">Publications →</Link>
-        <Link href="/about">About & experience →</Link>
-      </div>
-    </div>
-  );
-}
-function MissingPage() {
-  return (
-    <div className="page-width page-header">
-      <p className="eyebrow">404</p>
-      <h1>Page not found</h1>
+    <article className="page">
+      <h1>{isAutoX ? r.shortTitle : "This update has moved"}</h1>
       <p>
-        <Link href="/">Return to Itay Kadosh’s homepage →</Link>
+        {isAutoX ? (
+          <>
+            {r.venue}. <ResourceLinks links={r.links} />
+          </>
+        ) : (
+          "Old update pages were retired."
+        )}{" "}
+        See the <Link href="/research">research page</Link> or the{" "}
+        <Link href="/">home page</Link>.
       </p>
-    </div>
+    </article>
   );
 }
+/** routes that stay their own page in plain mode; everything else is the one long page */
+const OWN_PAGE = ["/cv", "/research/rpx", "/updates/"];
+const PLAIN_ANCHOR: Record<string, string> = {
+  "/research": "research",
+  "/publications": "publications",
+  "/about": "experience",
+  "/experience": "experience",
+  "/software": "software",
+};
+
+function Body({ path }: { path: string }) {
+  const { mode, ready } = useMode();
+  const plainPage = mode === "plain" && !OWN_PAGE.some(p => path.startsWith(p));
+  useEffect(() => {
+    // wait until the saved mode is known, or the plain page scrolls before fun mode replaces it
+    if (!plainPage || !ready) return;
+    const id = PLAIN_ANCHOR[path];
+    if (id) requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView());
+  }, [plainPage, path, ready]);
+  if (plainPage) return <PlainSite />;
+  return (
+    <>
+      {mode === "terminal" && catDev() && <YarnCat path={path} />}
+      <main id="main" tabIndex={-1}>
+        <Switch>
+          <Route path="/" component={Home} />
+          <Route path="/research/rpx" component={RPX} />
+          <Route path="/research" component={Research} />
+          <Route path="/publications" component={Publications} />
+          <Route path="/about" component={About} />
+          <Route path="/experience" component={About} />
+          <Route path="/software" component={Software} />
+          <Route path="/cv" component={CV} />
+          <Route path="/updates/:slug" component={LegacyUpdate} />
+          <Route component={NotFound} />
+        </Switch>
+      </main>
+      <SiteFooter />
+      <TerminalDock />
+    </>
+  );
+}
+
+/** the cat is still in the workshop: only with ?cat=1 (remembered) or localStorage cat-dev=1 */
+function catDev() {
+  try {
+    if (new URLSearchParams(location.search).get("cat") === "1") localStorage.setItem("cat-dev", "1");
+    return localStorage.getItem("cat-dev") === "1";
+  } catch {
+    return false;
+  }
+}
+
+function SiteFooter() {
+  return (
+      <footer className="site-footer">
+        <div className="footer-inner">
+          <div>
+            <h2>Get in touch</h2>
+            <a className="footer-mail" href={"mailto:" + profile.email}>
+              {profile.email} <span aria-hidden="true">→</span>
+            </a>
+            <p className="muted" style={{ marginTop: 10, fontSize: "0.9rem" }}>
+              Happy to talk about internships, sparse solvers, robots, or anything
+              on this page.
+            </p>
+          </div>
+          <div>
+            <h2>Site</h2>
+            <ul>
+              <li><Link href="/">Home</Link></li>
+              <li><Link href="/research">Research</Link></li>
+              <li><Link href="/publications">Publications</Link></li>
+              <li><Link href="/about">About</Link></li>
+              <li><a href={asset(cv.file)}>CV (PDF)</a></li>
+            </ul>
+          </div>
+          <div>
+            <h2>Elsewhere</h2>
+            <ul>
+              {profile.links.map(l => (
+                <li key={l.href}>
+                  <a href={l.href} className="footer-icon-link">
+                    {l.label === "GitHub" ? <GitHubIcon size={15} /> : l.label === "LinkedIn" ? <LinkedInIcon size={15} /> : <ScholarIcon size={15} />}
+                    {l.label}
+                  </a>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+        <div className="footer-base mono">
+          <span>© 2026 Itay Kadosh · Gainesville, FL</span>
+          <span>Updated December 2026</span>
+          <span>
+            Cat adapted from{" "}
+            <a href="https://poly.pizza/m/DJ9rpAhrh3">“Cat” by J-Toastie</a>,{" "}
+            <a href="https://creativecommons.org/licenses/by/3.0/">CC BY 3.0</a>
+          </span>
+        </div>
+      </footer>
+  );
+}
+
 export default function App() {
   const [location] = useLocation();
   const previousPath = useRef<string | null>(null);
@@ -81,51 +170,15 @@ export default function App() {
     const hash = decodeURIComponent(window.location.hash.slice(1));
     if (hash) document.getElementById(hash)?.scrollIntoView();
     else window.scrollTo({ top: 0, behavior: "instant" });
-    logVisit(path);
-    const gtag = (window as Window & { gtag?: (...args: unknown[]) => void })
-      .gtag;
-    gtag?.("event", "page_view", {
-      page_path: path,
-      page_title: meta.title,
-      page_location: window.location.href,
-    });
+    installAnalytics();
+    trackPageView(path, meta.title);
   }, [path]);
   return (
     <ErrorBoundary>
+      <ModeProvider>
       <Navigation />
-      <main id="main" tabIndex={-1}>
-        <Switch>
-          <Route path="/" component={Home} />
-          <Route path="/research/rpx" component={RPX} />
-          <Route path="/research" component={Research} />
-          <Route path="/publications" component={Publications} />
-          <Route path="/about" component={About} />
-          <Route path="/experience" component={About} />
-          <Route path="/software" component={Software} />
-          <Route path="/cv" component={CV} />
-          <Route path="/updates/:slug" component={LegacyUpdate} />
-          <Route component={MissingPage} />
-        </Switch>
-      </main>
-      <footer className="site-footer">
-        <div className="page-width">
-          <div className="footer-top">
-            <div>
-              <p className="eyebrow">Get in touch</p>
-              <h2>Contact</h2>
-              <a className="contact-email" href={"mailto:" + profile.email}>
-                {profile.email}
-              </a>
-            </div>
-            <ResourceLinks links={profile.links} />
-          </div>
-          <div className="footer-bottom">
-            <span>© 2026 Itay Kadosh</span>
-            <span>University of Florida · Gainesville</span>
-            <Link href="/cv">Curriculum vitae →</Link>
-          </div>
-        </div>
-      </footer>
+      <Body path={path} />
+      </ModeProvider>
     </ErrorBoundary>
   );
 }

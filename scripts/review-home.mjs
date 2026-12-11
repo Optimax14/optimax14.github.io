@@ -20,7 +20,7 @@ try {
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.getByRole("button", { name: "Reset", exact: true }).click();
   await page.waitForTimeout(300);
-  await page.locator("canvas").screenshot({
+  await page.locator("canvas[data-engine]").screenshot({
     path: "/tmp/fetch-restored-poster.png",
     omitBackground: true,
   });

@@ -56,6 +56,13 @@
       name="twitter:image"
       content="https://optimax14.github.io/social-preview.png"
     />
+    <script>
+      try {
+        var t = localStorage.getItem("site-theme");
+        if (t !== "light" && t !== "dark") t = matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light";
+        document.documentElement.dataset.theme = t;
+      } catch (e) {}
+    </script>
     <script
       async
       src="https://www.googletagmanager.com/gtag/js?id=G-GY800PP8MD"

@@ -1,14 +1,14 @@
 export const origin = "https://optimax14.github.io";
 export const pages: Record<string, { title: string; description: string }> = {
   "/": {
-    title: "Itay Kadosh · Algorithms, scientific computing & robotics",
+    title: "Itay Kadosh · GPU sparse solvers, multi-agent control & robot perception",
     description:
-      "Itay Kadosh is a Ph.D. researcher at the University of Florida working on numerical algorithms, GPU scientific computing, graph algorithms, AI, and robotics.",
+      "Itay Kadosh is a Ph.D. student at the University of Florida building fast, provably sound algorithms: GPU sparse solvers, certified planning for large robot fleets, and robot perception. Open to Summer 2027 research internships.",
   },
   "/research": {
     title: "Research & software · Itay Kadosh",
     description:
-      "PATHPACK.jl, AutoX-SemMap, RPX, IntelX, cellular sheaves, and ongoing research in GPU and combinatorial algorithms.",
+      "Sparse and GPU scientific computing, large-scale multi-agent control, and robot perception: PATHPACK.jl, emendo, formation MPC, RPX, persistent semantic mapping, IntelX and ARMoR.",
   },
   "/research/rpx": {
     title: "RPX · Same Scene, Different Story · Itay Kadosh",
@@ -18,17 +18,17 @@ export const pages: Record<string, { title: string; description: string }> = {
   "/publications": {
     title: "Publications · Itay Kadosh",
     description:
-      "Papers and presentations with precise workshop acceptance and submission statuses, ordered authors, code, datasets, and project links.",
+      "Papers, preprints and manuscripts in robotics, control and scientific computing, with code and data links.",
   },
   "/software": {
     title: "Research software · Itay Kadosh",
     description:
-      "PATHPACK.jl and CellularSheaves.jl: open-source Julia implementations connected to research in algebraic paths and cellular sheaves.",
+      "emendo, PATHPACK.jl, CellularSheaves.jl, CliqueTrees.jl and the RPX toolkit: GPU and Julia research software.",
   },
   "/about": {
     title: "About & experience · Itay Kadosh",
     description:
-      "Research at UF GATAS, prior robotics work at UT Dallas IRVL, Clemson H-CORE REU, and independent scientific AI evaluation.",
+      "Background, experience, education and skills: UF GATAS Lab, UT Dallas IRVL, Clemson REU and Handshake AI.",
   },
   "/experience": {
     title: "Experience · Itay Kadosh",
@@ -38,7 +38,7 @@ export const pages: Record<string, { title: string; description: string }> = {
   "/cv": {
     title: "Curriculum vitae · Itay Kadosh",
     description:
-      "Request Itay Kadosh’s current research CV or download the clearly dated December 2025 archived PDF.",
+      "Itay Kadosh's CV (December 2026): view online or download the PDF.",
   },
 };
 export const legacyPaths = [
