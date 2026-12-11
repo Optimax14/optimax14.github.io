@@ -573,7 +573,7 @@ export function rpxDemo(): Demo {
   const BARS = "▁▂▃▄▅▆▇█";
 
   return {
-    rows: 80,
+    rows: 65,
     fontSize: 6,
     keys: "space: next phase · s: masks/plain · click an object: its track · drag: orbit · ctrl+wheel: zoom · r: reset · q: quit",
     status() {

@@ -122,7 +122,7 @@ export function knotDemo(): Demo {
   const sepPct = (L: number) => (100 * sepCount.slice(0, L).reduce((a, b) => a + b, 0)) / NV;
 
   return {
-    rows: 44,
+    rows: 40,
     fontSize: 10,
     keys: "drag: rotate · ←/→: level · space: spin · r: replay · q: quit",
     status() {
@@ -183,7 +183,7 @@ export function knotDemo(): Demo {
       scene.resolve(p, { fog: [scene.cam.dist - 1.5, scene.cam.dist + 4], x1: W + 2 });
       // partition tree, drawn the way a level-by-level ordering grows
       const tx = p.cols - tree - 1;
-      p.text(tx, 2, "partition tree", C.dim);
+      p.text(tx, 2, "nested dissection · partition tree", C.acc);
       for (let L = 0; L <= levels; L++) {
         const y = 4 + L * 3;
         const parts = 1 << L;

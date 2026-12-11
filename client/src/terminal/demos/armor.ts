@@ -218,20 +218,20 @@ export function armorDemo(): Demo {
   ];
 
   return {
-    rows: 78,
+    rows: 65,
     fontSize: 6,
     keys: "click the floor: send it there · drag: orbit · ctrl+wheel: zoom · r: reset · q: quit",
     status() {
       const ph = phase === "pull" ? "planted, pulling" : phase === "reach" ? "reaching" : phase === "lift" ? "lifting" : "waiting";
-      return robot ? `armor · ${ph} · ${strokes} strokes · ${(travelled * 100).toFixed(0)} cm` : err || "armor · loading the URDF…";
+      return robot ? `armor · ${ph} · ${strokes} stroke${strokes === 1 ? "" : "s"} · ${(travelled * 100).toFixed(0)} cm` : err || "armor · loading the URDF…";
     },
     side() {
       if (!robot) return [["loading 25k-triangle model…"]];
       const deg = (r: number) => ((r * 180) / Math.PI).toFixed(0).padStart(5) + "°";
       const ph = (p: Phase, label: string): [string, string?] => [(phase === p ? "▸ " : "  ") + label, phase === p ? C.acc : "#4a4740"];
       return [
-        ["ARMoR", C.ink],
-        ["SO-101 arm · 3 passive omni wheels"],
+        ["ARMoR · arm-pushed omni base", C.acc],
+        ["SO-101 arm, 3 passive omni wheels"],
         ["no wheel motors: it moves by"],
         ["pushing on the floor with its arm."],
         [""],

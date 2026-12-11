@@ -119,3 +119,13 @@ export function InlineFigure({
     fig
   );
 }
+
+/** One quiet line with the result that matters, e.g. "95× over Fast-APSP on 8 GPUs". */
+export function ResultLine({ record, className = "" }: { record: { highlight?: { value: string; label: string } }; className?: string }) {
+  if (!record.highlight) return null;
+  return (
+    <p className={"result-line " + className}>
+      <span className="result-value">{record.highlight.value}</span> {record.highlight.label}
+    </p>
+  );
+}

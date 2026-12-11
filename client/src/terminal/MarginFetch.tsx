@@ -345,7 +345,13 @@ export default function MarginFetch() {
       shoulderNode: THREE.Object3D | null = null;
     const yaw0 = 2.45; // robot heading: arm side toward the page text, face toward the reader
     let yaw = yaw0,
-      wheel = 0;
+      wheelR = 0,
+      wheelL = 0;
+    // a small patch of floor it potters around on: differential drive toward random spots
+    const AREA = 0.32, WHEEL_R = 0.0613, HALF_TRACK = 0.187;
+    const pos = new THREE.Vector2(0, 0);
+    const goal = new THREE.Vector2(0, 0);
+    let v = 0, w = 0, rest = 2.5, faceReader = true;
 
     const setJ = (name: string, v: number) => {
       const j = rig[name];
@@ -604,6 +610,7 @@ export default function MarginFetch() {
       p.clear();
       if (!model) return;
       model.root.rotation.y = yaw;
+      model.root.position.set(pos.x, 0, pos.y);
       model.root.updateMatrixWorld(true);
       // more ink in the light theme: its colors are lightness-flipped, so brighter means darker
       scene.ambient =
@@ -681,15 +688,48 @@ export default function MarginFetch() {
       t += dt;
       const kf = (r: number) => 1 - Math.exp(-dt * r);
 
-      // base: a slow turn back and forth, wheels rolling with it
-      const yawPrev = yaw;
-      yaw = yaw0 + 0.2 * Math.sin(t * 0.21);
-      wheel += ((yaw - yawPrev) * 0.187) / 0.0613;
-      setJ("r_wheel_joint", wheel);
-      setJ("l_wheel_joint", -wheel);
-      model.root.rotation.y = yaw;
-
       const active = pointer !== null && now - lastMove < 3500;
+
+      // base: drive to a spot, pause, maybe turn back to the reader, pick another spot.
+      // stops while someone is playing with it
+      const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+      let vGoal = 0, wGoal = 0;
+      if (active) {
+        rest = Math.max(rest, 1.2);
+      } else if (rest > 0) {
+        rest -= dt;
+        if (faceReader) wGoal = 1.6 * wrap(yaw0 - yaw);
+        if (rest <= 0) {
+          const a = Math.random() * Math.PI * 2, r = AREA * Math.sqrt(0.25 + 0.75 * Math.random());
+          goal.set(Math.cos(a) * r, Math.sin(a) * r);
+          if (goal.distanceTo(pos) < 0.12) rest = 0.5;
+        }
+      } else {
+        const dx = goal.x - pos.x, dz = goal.y - pos.y;
+        const dist = Math.hypot(dx, dz);
+        const want = Math.atan2(-dz, dx); // heading whose forward (cos y, -sin y) points at the goal
+        const err = wrap(want - yaw);
+        wGoal = Math.max(-0.9, Math.min(0.9, 2.2 * err));
+        vGoal = Math.abs(err) < 0.35 ? Math.min(0.16, 0.9 * dist) : 0;
+        if (dist < 0.025) {
+          rest = 2 + Math.random() * 4;
+          faceReader = Math.random() < 0.6;
+        }
+      }
+      v += (vGoal - v) * kf(3);
+      w += (wGoal - w) * kf(4);
+      const yawPrev = yaw;
+      yaw += w * dt;
+      pos.x += Math.cos(yaw) * v * dt;
+      pos.y += -Math.sin(yaw) * v * dt;
+      const dYaw = yaw - yawPrev;
+      wheelR += (v * dt + dYaw * HALF_TRACK) / WHEEL_R;
+      wheelL += (v * dt - dYaw * HALF_TRACK) / WHEEL_R;
+      setJ("r_wheel_joint", wheelR);
+      setJ("l_wheel_joint", -wheelL);
+      model.root.rotation.y = yaw;
+      model.root.position.set(pos.x, 0, pos.y);
+
       awayK += ((active ? 0 : 1) - awayK) * kf(1.2);
       headNode!.updateWorldMatrix(true, false);
       const head = new THREE.Vector3().setFromMatrixPosition(
@@ -810,7 +850,6 @@ export default function MarginFetch() {
   return (
     <div className="margin-arm" aria-hidden="true">
       <canvas ref={canvas} />
-      <p className="mono">fetch · watches your cursor · click to grab</p>
     </div>
   );
 }

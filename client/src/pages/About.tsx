@@ -141,7 +141,7 @@ export default function About() {
           <img src={asset("media/about/hcore_bmw.webp")} alt="The HCORE group on a visit to BMW" loading="lazy" />
         </figure>
       </div>
-      <p className="ab-cap mono">The REU cohort, the poster session, and a visit to BMW.</p>
+      <p className="ab-cap mono">The REU cohort, the poster session (<a href={asset("papers/hcore-mental-fatigue-poster.pdf")} target="_blank" rel="noreferrer">poster, PDF</a>), and a visit to BMW.</p>
       <p>
         Through this experience, I've strengthened my skills in experimental
         thinking and research communication, connecting study design and

@@ -327,7 +327,6 @@ export default function MarginDrones() {
   return (
     <div className="margin-drones" aria-hidden="true">
       <canvas ref={canvas} />
-      <p className="mono">3 linked agents</p>
     </div>
   );
 }

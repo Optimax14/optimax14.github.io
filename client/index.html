@@ -63,11 +63,16 @@
         document.documentElement.dataset.theme = t;
       } catch (e) {}
     </script>
-    <script
-      async
-      src="https://www.googletagmanager.com/gtag/js?id=G-GY800PP8MD"
-    ></script>
     <script>
+      // analytics loads after the page is up, so it never competes with first paint
+      addEventListener("load", function () {
+        setTimeout(function () {
+          var s = document.createElement("script");
+          s.async = true;
+          s.src = "https://www.googletagmanager.com/gtag/js?id=G-GY800PP8MD";
+          document.head.appendChild(s);
+        }, 1500);
+      });
       window.dataLayer = window.dataLayer || [];
       function gtag() {
         dataLayer.push(arguments);

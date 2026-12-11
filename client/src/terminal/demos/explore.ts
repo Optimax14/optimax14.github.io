@@ -303,7 +303,7 @@ export function exploreDemo(): Demo {
   const COMP = COMP_RGB.map(c => rgb(c));
 
   return {
-    rows: 34,
+    rows: 40,
     fontSize: 10,
     keys: "h: heat on/off · r: new building · space: pause · q: quit",
     status() {

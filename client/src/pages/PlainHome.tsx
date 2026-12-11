@@ -10,7 +10,7 @@ import {
   PublicationStatus,
   type ResearchRecord,
 } from "@/data/research";
-import { Authors } from "@/components/ResearchContent";
+import { Authors, ResultLine } from "@/components/ResearchContent";
 import { CholeskyUpdateArt, FormationArt } from "@/components/home/Illustrations";
 import { Tile } from "@/components/home/Showcase";
 import RunChip from "@/terminal/RunChip";
@@ -300,19 +300,7 @@ export default function PlainHome({ hero }: { hero?: ReactNode }) {
 
       <section className="papers-sec wrap" id="papers">
         <div className="papers-intro">
-          <p className="kicker mono">Papers</p>
-          <h2>
-            Sparse, fast, and <em>certified</em>
-          </h2>
-          <p>
-            Most of my work comes back to one idea: find the right structure in a
-            problem (a good ordering, a sheaf, a symmetry) and the computation
-            gets smaller, and you can prove things about the answer.
-          </p>
-          <p className="mono small">
-            graph orderings · sparse direct methods · distributed MPC · cellular
-            sheaves · robot perception
-          </p>
+          <h2>Papers</h2>
           <p className="links mono">
             <Link href="/publications">All publications →</Link>
             <a href={asset(cv.file)}>CV (PDF) →</a>
@@ -343,6 +331,7 @@ export default function PlainHome({ hero }: { hero?: ReactNode }) {
                   <p className="authors">
                     <Authors record={r} />
                   </p>
+                  <ResultLine record={r} />
                 </div>
               </li>
             );

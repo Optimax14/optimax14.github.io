@@ -13,6 +13,8 @@ type Entry = {
   title: string;
   stats: string[];
   demo?: string;
+  /** a second demo of the same work, applied */
+  demo2?: string;
   body: ReactNode;
 };
 
@@ -45,6 +47,7 @@ const GROUPS: { id: string; dir: string; title: string; blurb: string; entries: 
         title: "Dynamic sparse Cholesky (emendo)",
         stats: ["3.3× vs cuDSS refactorization", "B200", "CUDA C++ · OpenMP"],
         demo: "update",
+        demo2: "cloth",
         body: (
           <p>
             Co-developed in-place sparse rank-one and rank-k factor modifications on GPUs,
@@ -282,6 +285,7 @@ export default function Research() {
                     {e.demo && (
                       <p className="rs-demo">
                         <RunChip cmd={e.demo} />
+                        {e.demo2 && <> <RunChip cmd={e.demo2} /></>}
                       </p>
                     )}
                   </div>

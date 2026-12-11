@@ -1800,7 +1800,7 @@ thead {
     0 30px 70px -30px rgba(20, 12, 4, 0.55);
   overflow: hidden;
   font-family: var(--mono);
-  font-size: 13.5px;
+  font-size: 15px;
   line-height: 1.6;
 }
 .t-bar {
@@ -1937,23 +1937,24 @@ thead {
 }
 .demo-status {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
-  gap: 16px;
+  gap: 2px 16px;
   padding: 5px 12px;
   border-top: 1px solid #1f1f23;
   background: #141416;
-  font-size: 11.5px;
+  font-size: 12px;
   color: var(--t-dim);
   white-space: nowrap;
-  overflow: hidden;
 }
 .demo.live .demo-status span:first-child {
   color: var(--t-ink);
 }
 .demo-keys {
   color: #6f6a61;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  margin-left: auto;
+  white-space: normal;
+  text-align: right;
 }
 
 /* dock */
@@ -2002,7 +2003,7 @@ thead {
     flex-wrap: wrap;
   }
   .terminal {
-    font-size: 12px;
+    font-size: 13px;
   }
   .t-screen {
     padding: 12px 12px 16px;
@@ -3205,12 +3206,45 @@ html[data-theme="dark"] .plain-site .ps-logo {
 .stage-links .social-btn { font-family: var(--mono, monospace); font-size: 0.76rem; }
 @media (max-width: 520px) { .social-btn { padding: 0 9px; } }
 
-/* ───────── yarn cat (fun mode): the cat walks over the page, its thread stays behind ───────── */
-.yarn-cat-fg {
-  position: fixed;
-  inset: 0;
-  width: 100vw;
-  height: 100vh;
-  z-index: 15;
+/* ───────── yarn cat (fun mode, in the workshop): layers inside the document, scrolled with it ───────── */
+.yarn-layer {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 0;
+  overflow: hidden;
   pointer-events: none;
 }
+html.yarn-grab,
+html.yarn-grab * {
+  cursor: grab !important;
+}
+html.yarn-dragging,
+html.yarn-dragging * {
+  cursor: grabbing !important;
+  user-select: none !important;
+  -webkit-user-select: none !important;
+  -webkit-touch-callout: none !important;
+}
+.yarn-layer canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+  will-change: transform;
+}
+
+/* ---- one-line results under papers ---- */
+.result-line { margin: 4px 0 0; font-size: 0.86rem; color: var(--soft); line-height: 1.45; }
+.result-line .result-value { color: var(--accent); font-weight: 600; font-variant-numeric: tabular-nums; margin-right: 2px; }
+html[data-mode="terminal"] .result-line { font-family: var(--mono, monospace); font-size: 0.78rem; }
+.plain-site .result-line { margin: 2px 0 6px; }
+
+/* extra terminal colours (neofetch) */
+.t-m { color: #d6a2f0; }
+.t-cy { color: #7fd6d0; }
+.t-y { color: #f0cf72; }
+html[data-mode="terminal"][data-theme="light"] .t-m { color: #8a3fb0; }
+html[data-mode="terminal"][data-theme="light"] .t-cy { color: #167a74; }
+html[data-mode="terminal"][data-theme="light"] .t-y { color: #9a6d00; }

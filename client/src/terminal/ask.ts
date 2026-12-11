@@ -164,6 +164,7 @@ const CATALOG: Record<string, string> = {
   "spy natural": "demo: Cholesky fill with the natural ordering",
   update: "demo: updating a sparse Cholesky factor in place (emendo)",
   paths: "demo: algebraic path problems solved by sparse elimination (PATHPACK.jl)",
+  cloth: "demo: interactive 3D cloth, an implicit (projective dynamics) step whose sparse Cholesky factor is updated in place when pins change or the cloth tears (emendo-style rank-one updates); grab, cut, wind",
   sheaf: "demo: multi-agent coordination on a cellular sheaf",
   armor: "demo: ARMoR, the omni-wheel base pushed by its SO-101 arm, in 3D",
   fleet: "demo: large-fleet formation MPC with team reduction",
@@ -175,12 +176,26 @@ const CATALOG: Record<string, string> = {
   plain: "switch to the plain, single-page version of the site",
   clear: "clear the terminal",
 };
+/** hidden commands (not in help); the assistant is told to point people at them now and then */
+const EGGS: Record<string, string> = {
+  "sudo hire itay": "hidden easter egg: the recruiter shortcut; accepts the 'request' and links his email, CV and papers",
+  "man itay": "hidden easter egg: a man page about Itay",
+  "ls ~/cats": "hidden easter egg: lists his cats",
+  "cat denki": "hidden easter egg: his cats Denki and Toby in colored ASCII",
+  coffee: "hidden easter egg: 418 I'm a teapot",
+  "make internship": "hidden easter egg: 'compiles' his skills into an internship build, ending with his CV and email",
+  "git log": "hidden easter egg: his path so far as git commits",
+  "nvidia-smi": "hidden easter egg: a joke GPU status table running his solvers",
+  top: "hidden easter egg: what's running in his head",
+  cowsay: "hidden easter egg: cowsay, except it's a cat ('cowsay <text>' or 'catsay <text>')",
+};
 const OPEN = ["gpu-ordering", "emendo", "min-degree", "pathpack", "sheaves", "armor", "intelx", "rpx"];
 const catalog = () => [
   ...Object.entries(CATALOG)
     .filter(([c]) => COMMANDS.includes(c))
     .map(([c, what]) => `${c} — ${what}`),
   ...OPEN.map(p => `open ${p} — details and links for the ${p} project`),
+  ...Object.entries(EGGS).map(([c, what]) => `${c} — ${what}`),
 ];
 
 /** this visitor's conversation, so follow-ups ("and the second one?") work */
@@ -189,6 +204,7 @@ const convo: { role: "user" | "assistant"; content: string }[] = [];
 const SITE_FACTS = [
   "This website has two modes: 'fun' (this terminal, ASCII demos, a cat) and 'plain' (a simple one-page academic site). Type 'plain' to switch. There is a light and a dark theme.",
   "The terminal runs live demos of his research; type 'help' to list them, or ask to see something.",
+  "The terminal has hidden easter eggs that are not listed in help: 'sudo hire itay', 'make internship', 'man itay', 'git log', 'nvidia-smi', 'top', 'cowsay', 'ls ~/cats' then 'cat denki', and 'coffee' (plus the usual Linux commands like pwd, uname -a, df -h, ping itay). Visitors rarely find them, so point to one when it fits, as a TRY (never RUN unless asked): 'sudo hire itay' or 'make internship' when someone mentions hiring, recruiting, internships or contacting him; 'git log' when someone asks about his background or path; 'nvidia-smi' when GPUs or HPC come up; 'cat denki' or 'ls ~/cats' when cats or pets come up; 'man itay' when someone asks who he is or what he is like; any of them when someone says hi, asks what they can do here, or asks for something fun or hidden. Don't push one in every answer.",
 ];
 
 export type AskResult = { lines: Line[]; next?: string };
