@@ -1,3 +1,36 @@
+# Cat status (updated after the 21:29 resume)
+
+Process: small increments merged straight into the real tree (tsc clean + quick <= 60 s check), one line
+to the coordinator after each. One headless browser at a time, niced, under
+`flock ~/.cache/yarncat-staging/browser.lock`. The scratchpad was wiped again; keep scripts here.
+
+## Merged in the real tree (tsc clean, npm test 13/13)
+
+- anim.ts: bone-accumulation fix (the "gets really big" bug), honours `Ctl.actRate` for ordinary acts.
+- Diorama pruned; media not climbable (no perch / hops onto media, cat / ball / jar hidden behind media,
+  routes round media); yarn in motion; ASCII ball; single-glyph thin thread (ball radius 0.15 L, owner
+  says keep); follow latency; no stopping over text.
+- User yarn: pointer pushes the ball without clicking; grab and throw; cat watches / chases.
+- Entrance on first load of a session (3 variants, about 7.0-7.7 s, cap was 6 s).
+- Yarn play styles: carry in mouth, bring to the pointer ("wanna play?"), bunny-kick.
+
+## Queue (behaviour agent)
+
+1. Drag latency: scruff from the latest pointer event, no throttling or readback wait while dragging;
+   target median pointer-to-scruff < 8 px at ~1000 px/s.
+2. Liveliness re-sample on / and /about.
+3. Readback perf on the production build (DPR 2, x4 CPU throttle, cat <= ~1 ms/frame).
+4. Glitch detector to zero (incl. drawn size within 10%, the 46 px ball step at the bunny-kick).
+5. Phase 2 merge prep (numbers from clips.json, engine tone floor for the eyes, room for the long tail),
+   then drop in the staged model from `~/.cache/yarncat-staging/phase2/`.
+6. Remaining yarn items (thread-end toy, dribble, bat off an edge, unravel, tangle), petting, Phase 3.
+
+Known misses: stopped-behind-media about 0.2-1.8% (target 0); leaps 0/min on /; ball bigger than the
+cat's head when carried; entrance over 6 s; eyes do not read at desk scale (staged model).
+
+---
+Older notes (pre-resume, partly superseded):
+
 # Cat status (paused)
 
 Paused at the coordinator's request. Desk concept only. Real tree compiles (`npx tsc --noEmit -p .` clean at pause).

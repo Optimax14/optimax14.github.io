@@ -89,6 +89,9 @@ def main():
     side = json.load(open(sidecar))
     info_of = {c['name']: c for c in side['clips']}
     E, info, old_t, _ = RS.reshape(g)
+    import fatten
+    fat = fatten.fatten(g, **RS.LOOK['fat'])
+    print('fatter mid-section: width %.4f -> %.4f m, depth %.4f -> %.4f m' % (fat['before']['width'], fat['after']['width'], fat['before']['depth'], fat['after']['depth']))
     print(f"reshaped: length {info['old_length']:.3f} -> {info['length']:.3f} m, legs x{info['leg_h']:.2f} hind / x{info['leg_f']:.2f} fore, trunk {info['drop'] * 1000:.0f} mm lower")
     clips = RS.retarget(go, g, E, old_t, log=lambda s: None)
     rig = AG.Rig(g)

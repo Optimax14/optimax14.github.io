@@ -25,7 +25,7 @@ for (const s of spec.segs) {
     if (i) await page.evaluate(d => __tmstep(d), s.dt);
     const p = await page.evaluate(() => { const p = __yarncat.cat.pt(), c = __yarncat.anim.clipTime(); return { x: p.x, y: p.y - scrollY, c: c.name + " " + c.t.toFixed(2) }; });
     const x = Math.max(0, Math.min(1440 - W, p.x - W / 2)), y = Math.max(0, Math.min(900 - H, p.y - H * 0.72));
-    const f = `/tmp/claude-1000/s/556894559676/scratchpad/gait/_c${k++}.png`; await page.screenshot({ path: f, clip: { x, y, width: W, height: H } }); shots.push(f + "|" + s.label + " " + p.c);
+    const f = `/home/itaykadosh/.cache/yarncat-staging/gait/_c${k++}.png`; await page.screenshot({ path: f, clip: { x, y, width: W, height: H } }); shots.push(f + "|" + s.label + " " + p.c);
   }
 }
 execFileSync("python3", ["-c", `
