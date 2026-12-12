@@ -57,16 +57,22 @@ export class World {
   private mo: MutationObserver;
   private nextId = 1;
   constructor() {
-    this.ro = new ResizeObserver(() => (this.dirty = true));
+    this.ro = new ResizeObserver(() => { this.dirty = true; this.born = performance.now(); });
     this.ro.observe(document.body);
     const root = document.getElementById("root");
     if (root) this.ro.observe(root);
     const main = document.getElementById("main");
     if (main) this.ro.observe(main);
-    this.mo = new MutationObserver(() => (this.dirty = true));
+    this.mo = new MutationObserver(() => { this.dirty = true; this.born = performance.now(); });
     this.mo.observe(document.getElementById("main") ?? document.body, { childList: true, subtree: false });
   }
-  invalidate() { this.dirty = true; }
+  invalidate() { this.dirty = true; this.born = performance.now(); }
+  /** when the page last changed shape that we heard of: it is looked over often for a while after
+   *  (fonts and lazy parts settling), then only now and then (a look costs a few milliseconds) */
+  private born = performance.now();
+  private hdr: Element | null = null;
+  private docHSeen = 0;
+  private checked = 0;
   dispose() { this.ro.disconnect(); this.mo.disconnect(); }
 
   /** document position (and scale) of a point on a surface */
@@ -80,12 +86,18 @@ export class World {
   private seenSy = 0;
   private seenAt = 0;
   private scanSy = 0;
-  update(now: number, L: number, W: number) {
-    const hdr = document.querySelector(".site-header");
-    this.headerBottom = hdr ? Math.max(0, hdr.getBoundingClientRect().bottom) : 0;
+  /** `busy`: something is being dragged; no reading of the layout meanwhile (it would stall the hand) */
+  update(now: number, L: number, W: number, busy = false) {
+    if (busy && this.stamp > -1e8 && W === this.W) return false;
     if (W !== this.W || Math.abs(L - this.L) > 1) this.dirty = true;
-    // layout changes we may not hear about (lazy parts, fonts): look again every few seconds
-    if (now - this.stamp > 3000) this.dirty = true;
+    // layout changes we may not hear about (lazy parts, fonts): look again every few seconds while
+    // the page is new, seldom after; sooner if the page has grown or shrunk meanwhile
+    if (now - this.stamp > (now - this.born < 12000 ? 3000 : 15000)) this.dirty = true;
+    else if (now - this.checked > 3000) {
+      this.checked = now;
+      const h = document.documentElement.scrollHeight;
+      if (h !== this.docHSeen) { this.docHSeen = h; this.dirty = true; }
+    }
     // sticky parts (the research tree) sit elsewhere on the page once a scroll settles: look again then
     const sy = window.scrollY;
     if (sy !== this.seenSy) { this.seenSy = sy; this.seenAt = now; }
@@ -96,6 +108,9 @@ export class World {
     this.L = L;
     this.W = W;
     this.scanSy = sy;
+    // (the header is fixed: where it ends is read with the rest, not every frame)
+    if (!this.hdr || !this.hdr.isConnected) this.hdr = document.querySelector(".site-header");
+    this.headerBottom = this.hdr ? Math.max(0, this.hdr.getBoundingClientRect().bottom) : 0;
     this.scan();
     this.version++;
     return true;

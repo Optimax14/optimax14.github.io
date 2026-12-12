@@ -123,9 +123,27 @@ export function armorDemo(): Demo {
         const PAN = 1.45;
         // a goal behind the arm: plant off to the side, and the off-centre pull turns the base
         yawRate = Math.abs(rel) > PAN - 0.25 ? -Math.sign(rel) * Math.min(0.5, Math.abs(rel) - (PAN - 0.35)) : 0;
-        const a = fwd + Math.max(-PAN, Math.min(PAN, rel));
         const reach = Math.max(rMin + 0.03, Math.min(rMax, dist + rMin));
-        contact = [pan[0] + Math.cos(a) * reach, 0.004, pan[2] + Math.sin(a) * reach];
+        // a plant the arm can really make: jaw on the floor, wrist above it (not flipped over).
+        // Off to the side the pan runs out of range, so walk the angle back toward the front
+        // until the IK lands it; the off-centre pull still turns the base toward the goal.
+        const B0 = baseMat();
+        const plantable = (c: Vec3) => {
+          const qq = { ...q };
+          if (solveIK(robot!, qq, B0, c, 60) > 0.004) return false;
+          const w = originOf(robot!, fk(robot!, qq), B0, "wrist_roll_pitch");
+          return w[1] > c[1] + 0.04;
+        };
+        const a0 = Math.max(-PAN, Math.min(PAN, rel));
+        contact = [pan[0] + Math.cos(fwd) * reach, 0.004, pan[2] + Math.sin(fwd) * reach];
+        for (let k = 0; k <= 8; k++) {
+          const a = fwd + a0 * (1 - k / 8);
+          const c: Vec3 = [pan[0] + Math.cos(a) * reach, 0.004, pan[2] + Math.sin(a) * reach];
+          if (plantable(c)) {
+            contact = c;
+            break;
+          }
+        }
         from = tipNow;
       }
       const k = ease(Math.min(1, pt / 0.8));
@@ -164,6 +182,14 @@ export function armorDemo(): Demo {
     }
     const B = baseMat();
     const ikErr = solveIK(robot!, q, B, target, 4);
+    if (import.meta.env.DEV) {
+      const w = originOf(robot!, fk(robot!, q), B, "wrist_roll_pitch");
+      const tp = tipOf(robot!, q, B);
+      (window as unknown as Record<string, unknown>).__armor = {
+        phase, tip: tp, wristUp: w[1] - tp[1], base, heading, fwd: fwd0 - heading,
+        setGoal: (x: number, z: number) => ((goal = [x, 0, z]), (userGoal = true)),
+      };
+    }
     q.gripper1 = phase === "pull" ? 0.05 : phase === "reach" ? 0.05 + 0.5 * (1 - Math.min(1, pt / 0.8)) : 0.35;
     tipNow = tipOf(robot!, q, B);
 

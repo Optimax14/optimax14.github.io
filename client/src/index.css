@@ -2350,7 +2350,7 @@ thead {
   box-shadow: none;
 }
 .terminal.bare .t-screen {
-  height: clamp(480px, 64vh, 760px);
+  height: clamp(540px, 74vh, 880px);
   padding: 18px 0 8px;
   -webkit-mask-image: linear-gradient(transparent, #000 56px);
   mask-image: linear-gradient(transparent, #000 56px);

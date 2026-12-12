@@ -155,7 +155,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
   const heldDir = new THREE.Vector3();
   let passE = E;
 
-  type Snap = { ox: number; oy: number; fade: number; fx: number; fy: number; hand: boolean };
+  type Snap = { ox: number; oy: number; fade: number; fx: number; fy: number; hand: boolean; sx: number; sy: number };
   type Pass = { rt: THREE.WebGLRenderTarget; buf: Uint8Array; back: Uint8Array; cols: number; rows: number; pending: boolean; has: boolean; snap: Snap | null; gen: number; fresh: boolean };
   const mkPass = (): Pass => ({ rt: new THREE.WebGLRenderTarget(2, 3), buf: new Uint8Array(24), back: new Uint8Array(24), cols: 1, rows: 1, pending: false, has: false, snap: null, gen: 0, fresh: false });
   const catPass = mkPass(), ballPass = mkPass(), jarPass = mkPass();
@@ -362,6 +362,9 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     const mark = (x: number, y: number, g: number, step: number) => {
       const q = Math.floor(x / cw), r = Math.floor(y / ch);
       if (q < 0 || q > 4000 || y < y0 || y > y1) return;
+      // a run along the row sits high, middle or low in its cell, so a shallow slant steps down
+      // by thirds of a row and not a whole row at a time
+      if (g === 0) { const f = y / ch - r; g = f < 0.34 ? 4 : f > 0.66 ? 5 : 0; }
       cells.set(r * 4096 + q, g | (step << 8));
     };
     for (let i = Math.max(1, from); i < t.length; i++) {
@@ -373,14 +376,9 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
       // the stroke for this run of it: along the row, up or down it, or on a slant
       const flat = Math.abs(dy) * 2.4 < Math.abs(dx), steep = Math.abs(dx) * 2.4 < Math.abs(dy);
       const g = flat ? 0 : steep ? 1 : dx * dy < 0 ? 2 : 3;
-      const wide = age < 0.1 ? 1 : 0; // right behind the ball: a doubled stroke now and then
       const n = Math.max(1, Math.ceil(len / (cw * 0.8)));
       for (let k = 0; k <= n; k++) {
         const x = a.x + (dx * k) / n, y = a.y + (dy * k) / n;
-        if (wide && (Math.floor(x / cw) + Math.floor(y / ch)) % 3 === 0) {
-          if (flat) mark(x, y - ch, 4, step);
-          else mark(x - cw, y, g, step);
-        }
         mark(x, y, g, step);
       }
     }
@@ -393,7 +391,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
       if (from > 1) c.clearRect(X - cw / 2, Y - ch / 2, cw, ch); // growing: over what was there
       const fresh = 1 - (step + 0.5) / STEPS;
       const a = (light ? 0.95 : 0.9) * (0.18 + 0.82 * fresh) * (world.inText(X, Y) ? 0.3 : 1);
-      const ch1 = g === 0 ? (step > 4 || (q & 1) ? "-" : "~") : g === 1 ? (step > 5 ? ":" : "|") : g === 2 ? "/" : g === 3 ? "\\" : g === 4 ? "~" : "-";
+      const ch1 = g === 0 ? "-" : g === 1 ? (step > 5 ? ":" : "|") : g === 2 ? "/" : g === 3 ? "\\" : g === 4 ? "\u00af" : "_";
       const k = light ? 0.78 : 1.05;
       put(X, Y, ch1, col(YARN[0] * k, YARN[1] * k, YARN[2] * k, a));
     }
@@ -418,7 +416,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     anim.object.visible = withCat;
-    ballMesh.visible = what === "ball";
+    ballMesh.visible = false; // (the yarn is drawn by drawBall)
     jarMesh.visible = what === "jar";
     renderer.setRenderTarget(p.rt);
     renderer.clear();
@@ -430,7 +428,13 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
       muzzlePt.x = fxp + _m.x;
       muzzlePt.y = fyp + _m.z * Math.sin(passE) - _m.y * Math.cos(passE);
     }
-    const snap: Snap = { ox, oy, fade, fx: fxp, fy: fyp, hand: withCat && cat.held() };
+    const snap: Snap = { ox, oy, fade, fx: fxp, fy: fyp, hand: withCat && cat.held(), sx: 0, sy: 0 };
+    if (withCat) {
+      // where the scruff is in this picture: held, that point of the sprite is kept under the hand
+      anim.scruff(_m);
+      snap.sx = fxp + _m.x;
+      snap.sy = fyp + _m.z * Math.sin(passE) - _m.y * Math.cos(passE);
+    }
     const done = () => {
       const t = p.buf; p.buf = p.back; p.back = t;
       p.snap = snap; p.has = true; p.pending = false; p.fresh = true;
@@ -462,7 +466,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     const OX = s.ox, OY = s.oy - head;
     const text = world.text.filter(t => t.x1 > s.ox && t.x0 < s.ox + sw && t.y1 > s.oy && t.y0 < s.oy + sh);
     // cards, pictures and videos hide what passes behind them (a cat in the hand is in front of everything)
-    const hide = p === catPass && s.hand ? [] : world.blocks.filter(t => t.x1 > s.ox && t.x0 < s.ox + sw && t.y1 > s.oy - head && t.y0 < s.oy + sh);
+    const hide = p === catPass && s.hand || p === ballPass && ball.held ? [] : world.blocks.filter(t => t.x1 > s.ox && t.x0 < s.ox + sw && t.y1 > s.oy - head && t.y0 < s.oy + sh);
     const gain = light ? 0.55 : 1.3;
     const backs: number[] = []; // a backing under the solid cells (runs: x, y, width), so what's behind doesn't show through
     const glassy = p === jarPass;
@@ -756,13 +760,14 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     scrollV = (sy - lastScroll) / dt;
     lastScroll = sy;
     const t0 = performance.now();
-    if (world.update(now, L, W)) { bandDirty = true; }
+    if (world.update(now, L, W, dragId >= 0 || ballDrag >= 0)) { bandDirty = true; }
     if (world.version !== bandVersion) { bandVersion = world.version; bandDirty = true; }
     if (placeBand()) bandDirty = true;
     syncEnv();
     const path = getPath();
     if (path !== lastPath) { lastPath = path; jar.state = "away"; treat.state = "none"; }
     if (dragId >= 0) cat.dragTo(pointer.sx, pointer.sy + scrollY); // the hand, even while the page scrolls
+    if (ball.held) ball.hold(world, pointer.x, pointer.y, L);
     ball.step(dt, env);
     recordThread();
     cat.update(dt, env);
@@ -827,14 +832,12 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     const bp = ball.pts(world);
     if (near(bp.c.y - L, bp.c.y + L)) {
       const k = bp.c.k;
-      ballMesh.position.set(0, ball.r * k, 0);
-      ballMesh.scale.setScalar(ball.r * k);
-      ballMesh.quaternion.copy(ball.q);
-      // the ball pass is centred on the ball's centre
+      // the ball is drawn straight onto its sprite, cell by cell (no render pass, nothing read back);
+      // only when it has moved or turned, so at rest it does not shimmer
       const sw = ballPass.cols * cw, shh = ballPass.rows * ch;
       const ox = Math.round((bp.foot.x - sw / 2) / cw) * cw, oy = Math.round((bp.foot.y - shh * 0.75) / ch) * ch;
-      const sig = `${ox}|${oy}|${k.toFixed(3)}|${ball.q.x.toFixed(3)}|${ball.q.y.toFixed(3)}|${ball.q.w.toFixed(3)}|${light}`;
-      if (sig !== ballSig || !ballPass.has) { ballSig = sig; renderPass(ballPass, bp.foot.x, bp.foot.y, ox, oy, 1, "ball", sync); }
+      const sig = `${ox}|${oy}|${k.toFixed(3)}|${ball.q.x.toFixed(3)}|${ball.q.y.toFixed(3)}|${ball.q.z.toFixed(3)}|${ball.q.w.toFixed(3)}|${light}|${ball.held}|${ball.onSurface}|${world.version}`;
+      if (sig !== ballSig) { ballSig = sig; drawBall(bp, ox, oy); }
     }
     let jf: { x: number; y: number; k: number } | null = null;
     if (jar.state !== "away") {
@@ -871,18 +874,8 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
         drawParts(cctx, OX, OY, sprite.cat.w, sprite.cat.h + sprite.cat.head);
       });
     }
-    if (ballPass.has && ballPass.fresh) {
-      ballPass.fresh = false;
-      const s = ballPass.snap!;
-      toGlyphs(ballPass, lctx, ballC, sprite.ball.head, () => {
-        const OX = s.ox, OY = s.oy - sprite.ball.head;
-        lctx.globalCompositeOperation = "destination-over";
-        shadow(lctx, OX, OY, bp.foot.x, bp.foot.y, ball.r * 1.1 * bp.foot.k, ball.onSurface ? 0.8 : 0.4);
-        lctx.globalCompositeOperation = "source-over";
-      });
-    }
     // in front of or behind the cat, by depth
-    const zb = bp.foot.y > cp.y ? "16" : "14";
+    const zb = ball.held ? "18" : bp.foot.y > cp.y ? "16" : "14";
     if (ballC.style.zIndex !== zb) ballC.style.zIndex = zb;
     if (jf && jarPass.has && jarPass.fresh) {
       jarPass.fresh = false;
@@ -905,7 +898,8 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     if (catC.style.zIndex !== zc) catC.style.zIndex = zc;
     if (catPass.snap && cat.held()) {
       const s = catPass.snap, c2 = cat.pt();
-      catC.style.transform = `translate3d(${s.ox + c2.x - s.fx}px,${s.oy - sprite.cat.head + c2.y - s.fy}px,0)`;
+      if (cat.drag && !(import.meta.env.DEV && (window as unknown as Record<string, unknown>).__catOldSlide)) slideHeld(cat.drag.x, cat.drag.y);
+      else catC.style.transform = `translate3d(${s.ox + c2.x - s.fx}px,${s.oy - sprite.cat.head + c2.y - s.fy}px,0)`;
     }
     const t4 = performance.now();
     prof.glyph += t4 - t3;
@@ -915,18 +909,162 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     if (ball.lost > 6 && Math.abs(cp.y - (scrollY + H / 2)) < H) { ball.toss(env, rand(0.2, 0.8) * W); }
   };
   let ballSig = "";
+  /* the yarn: a ball wound of strands. Seven bands of yarn, each round a great circle of the ball
+   * and each a few strands wide, lie over one another; every glyph cell inside the ball's disc is
+   * traced back to the point of the sphere it shows, turned into the ball's own frame, and takes the
+   * topmost band passing there: its glyph is the stroke that runs the way that strand runs on the
+   * screen, its red one of three by how the surface faces the light. Between bands the page shows. */
+  const BANDS = [[1, 0.1, 0.05], [0.05, 1, 0.2], [0.15, -0.1, 1], [0.7, 0.72, -0.1], [0.62, -0.5, 0.6], [-0.5, 0.35, 0.8], [0.3, 0.75, -0.6]].map(v => new THREE.Vector3(v[0], v[1], v[2]).normalize());
+  const _p = new THREE.Vector3(), _t = new THREE.Vector3(), _qi = new THREE.Quaternion();
+  const drawBall = (bp: { foot: { x: number; y: number; k: number }; c: { x: number; y: number } }, ox: number, oy: number) => {
+    const c = lctx, head = sprite.ball.head, OX = ox, OY = oy - head;
+    const R = ball.r * bp.foot.k, cx = bp.c.x, cy = bp.c.y, sE = Math.sin(E), cE = Math.cos(E);
+    c.setTransform(dpr, 0, 0, dpr, 0, 0);
+    c.clearRect(0, 0, ballC.width / dpr + 1, ballC.height / dpr + 1);
+    c.font = `700 ${fs}px ${mono}`;
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    const hide = ball.held ? [] : world.blocks.filter(t => t.x1 > cx - R * 1.4 && t.x0 < cx + R * 1.4 && t.y1 > cy - R * 1.4 && t.y0 < cy + R * 1.4);
+    const hidden = (X: number, Y: number) => { for (const t of hide) if (X >= t.x0 - cw / 2 && X <= t.x1 + cw / 2 && Y >= t.y0 - ch / 2 && Y <= t.y1 + ch / 2) return true; return false; };
+    _qi.copy(ball.q).invert();
+    const W = 0.24, tone = light ? [[0.98, 1.5, 1.4], [0.82, 0.6, 0.6], [0.6, 0.3, 0.32]] : [[1.2, 3.6, 3.1], [1.14, 1.6, 1.55], [0.95, 1, 1.05]];
+    const q0 = Math.floor((cx - R * 1.25 - ox) / cw), q1 = Math.ceil((cx + R * 1.25 - ox) / cw), r0 = Math.floor((cy - R * 1.25 - oy) / ch), r1 = Math.ceil((cy + R * 1.25 - oy) / ch);
+    const qc = Math.round(cx / cw), rc = Math.round(cy / ch);
+    for (let r = r0; r <= r1; r++) for (let q = q0; q <= q1; q++) {
+      const X = ox + (q + 0.5) * cw, Y = oy + (r + 0.5) * ch;
+      if (hidden(X, Y)) continue;
+      const dx = (X - cx) / R, dy = (Y - cy) / R, d2 = dx * dx + dy * dy;
+      const fadeT = world.inText(X, Y) ? 0.25 : 1;
+      if (d2 > 1) {
+        // a stray fibre or two just off the edge (the same ones while it lies still)
+        if (d2 < 1.3) { const h = Math.imul((q - qc) * 73856093 ^ (r - rc) * 19349663, 2654435761) >>> 0; if (h % 100 < 7) put(X - OX, Y - OY, h & 1024 ? "," : "'", col(YARN[0] * tone[1][0], YARN[1] * tone[1][1], YARN[2] * tone[1][2], 0.7 * fadeT)); }
+        continue;
+      }
+      // the point of the sphere under this cell: across, up the screen, and towards the eye
+      const vz = Math.sqrt(1 - d2), vy = -dy;
+      _p.set(dx, vy * cE + vz * sE, -vy * sE + vz * cE).applyQuaternion(_qi);
+      let best = -1, bs = 0;
+      for (let i = 0; i < BANDS.length; i++) {
+        const s = _p.dot(BANDS[i]) / W;
+        if (s <= -1 || s >= 1) continue;
+        const u = s + 1, f = u - Math.floor(u);
+        if (f < 0.13) continue; // (the gap between two strands of a band)
+        best = i; bs = Math.floor(u);
+        break;
+      }
+      // (under them all, the windings beneath: dimmer, and all one way)
+      const under = best < 0;
+      if (under) { best = BANDS.length - 1; bs = Math.floor(_p.dot(BANDS[best]) * 4.2 + 8); if ((q + r) % 5 === 0) continue; }
+      // which way that strand runs, on the screen
+      _t.crossVectors(BANDS[best], _p).applyQuaternion(ball.q);
+      const tx = _t.x, ty = -(_t.y * cE - _t.z * sE);
+      const ax = Math.abs(tx), ay = Math.abs(ty);
+      const g = ay < ax * 0.45 ? ((bs + best) & 1 ? "~" : "-") : ax < ay * 0.45 ? (dx < -0.72 ? "(" : dx > 0.72 ? ")" : "|") : tx * ty < 0 ? "/" : "\\";
+      // three flat reds: lit from up and to the left, in front
+      const lam = dx * -0.42 + vy * 0.55 + vz * 0.72;
+      const lv = under ? 2 : lam > 0.8 ? 0 : lam > 0.3 ? 1 : 2, tn = tone[lv], k2 = under ? 0.8 : (bs + best) % 3 === 0 ? 0.9 : 1;
+      put(X - OX, Y - OY, g, col(YARN[0] * tn[0] * k2, YARN[1] * tn[1] * k2, YARN[2] * tn[2] * k2, fadeT));
+    }
+    // the loose end: off the edge of the ball towards the thread it trails
+    const th = thread();
+    for (let i = th.length - 1; i >= 0 && i > th.length - 40; i--) {
+      const p = th[i];
+      if (Number.isNaN(p.x)) break;
+      const ex = p.x - cx, ey = p.y - cy, el = Math.hypot(ex, ey);
+      if (el < R * 1.2) continue;
+      // a curl: it leaves the ball a little round from where the thread lies and swings out to it
+      const a0 = Math.atan2(ey, ex), seen = new Set<number>();
+      let px = 0, py = 0;
+      for (let k = 0; k <= 14; k++) {
+        const s = k / 14, a = a0 + 1.0 * (1 - s) * (1 - s), rr = R * (0.97 + 0.5 * s);
+        const x = cx + Math.cos(a) * rr, y = cy + Math.sin(a) * rr;
+        if (k) {
+          const dx = x - px, dy = y - py, flat = Math.abs(dy) * 2.4 < Math.abs(dx), steep = Math.abs(dx) * 2.4 < Math.abs(dy);
+          const g = flat ? "~" : steep ? "|" : dx * dy < 0 ? "/" : "\\";
+          const q = Math.floor((x - ox) / cw), r = Math.floor((y - oy) / ch), X = ox + (q + 0.5) * cw, Y = oy + (r + 0.5) * ch;
+          if (!seen.has(r * 4096 + q) && !hidden(X, Y)) { seen.add(r * 4096 + q); put(X - OX, Y - OY, g, col(YARN[0] * tone[0][0], YARN[1] * tone[0][1] * 0.6, YARN[2] * tone[0][2] * 0.6, 1)); }
+        }
+        px = x; py = y;
+      }
+      break;
+    }
+    flush(c);
+    c.globalCompositeOperation = "destination-over";
+    shadow(c, OX, OY, bp.foot.x, bp.foot.y, ball.r * 1.1 * bp.foot.k, ball.onSurface ? 0.8 : 0.4);
+    c.globalCompositeOperation = "source-over";
+    c.font = font;
+    ballC.style.transform = `translate3d(${OX}px,${OY}px,0)`;
+  };
+  /** in the hand: the picture we have of the cat (a frame or two old) is put with its scruff under
+   *  the hand, now: (x, y) is the hand, in document px. A transform, and nothing is read */
+  const slideHeld = (x: number, y: number) => {
+    const s = catPass.snap;
+    if (!s || !s.hand) return;
+    catC.style.transform = `translate3d(${s.ox + x - s.sx}px,${s.oy - sprite.cat.head + y - L * 0.035 * cat.pt().k - s.sy}px,0)`;
+  };
 
   /* ───────── input and the little API ───────── */
-  let lastPx = 0, lastPy = 0, lastPt = 0;
+  let lastPx = 0, lastPy = 0, lastPt = 0, pvx = 0, pvy = 0, ballDrag = -1;
+  /** the pointer's velocity over the last few hundredths of a second (px/s; nothing once it has stopped) */
+  const pVel = () => (performance.now() / 1000 - lastPt > 0.09 ? { x: 0, y: 0 } : { x: pvx, y: pvy });
+  /** the pointer swept from (x0, y0) to (x1, y1) (viewport px): if that ran into the yarn, it is pushed along */
+  const pushBall = (x0: number, y0: number, x1: number, y1: number) => {
+    if (!anim || ball.held || !ball.onSurface || dragId >= 0 || treat.state === "held" || cat.held()) return;
+    const c = ball.pts(world).c, cy = c.y - scrollY, R = ball.r * 1.5;
+    const sx = x1 - x0, sy = y1 - y0, sl = sx * sx + sy * sy;
+    const u = sl > 0 ? clamp(((c.x - x0) * sx + (cy - y0) * sy) / sl, 0, 1) : 0;
+    const qx = x0 + sx * u, qy = y0 + sy * u;
+    if (Math.hypot(c.x - qx, cy - qy) > R) return;
+    const sp = Math.hypot(pvx, pvy);
+    if (sp < 25) return; // (a hand at rest pushes nothing)
+    // on the desk plane: across is across, up the screen is away
+    const sE = world.sinE, vx = pvx, vz = pvy / sE, v = Math.hypot(vx, vz);
+    let nx = c.x - qx, nz = (cy - qy) / sE;
+    const nl = Math.hypot(nx, nz);
+    if (nl < 1) { nx = vx / v; nz = vz / v; } else { nx /= nl; nz /= nl; }
+    if (vx * nx + vz * nz <= 0) return; // (moving away from it)
+    // mostly the way the hand goes, and off the point of contact
+    let tx = vx * 0.8 + nx * (v * 0.2 + L * 0.35), tz = vz * 0.8 + nz * (v * 0.2 + L * 0.35);
+    const cap = L * (calm ? 2.2 : 6.5), tl = Math.hypot(tx, tz);
+    if (tl > cap) { tx *= cap / tl; tz *= cap / tl; }
+    if (ball.vx * nx + ball.vz * nz >= tx * nx + tz * nz) return; // (already leaving faster than that)
+    ball.kick(tx, tz);
+    ball.userT = time;
+  };
+  const hitBall = (x: number, y: number, target: EventTarget | null) => {
+    if (!anim || ball.held) return false;
+    if ((target as Element | null)?.closest?.(INTERACTIVE) || world.inText(x, y)) return false;
+    const c = ball.pts(world).c;
+    return Math.hypot(x - c.x, y - c.y) < ball.r * 1.2;
+  };
+  const dropBall = () => {
+    if (ballDrag < 0) return;
+    ballDrag = -1;
+    root.classList.remove("yarn-dragging");
+    const v = pVel(), sE = world.sinE;
+    let vx = v.x, vz = v.y / sE;
+    const cap = L * (calm ? 2.2 : 6.5), l = Math.hypot(vx, vz);
+    if (l > cap) { vx *= cap / l; vz *= cap / l; }
+    ball.held = false;
+    ball.kick(vx, vz);
+    ball.userT = time;
+  };
   const onMove = (e: PointerEvent) => {
     const t = performance.now() / 1000;
     const d = Math.hypot(e.clientX - lastPx, e.clientY - lastPy), dtm = Math.max(0.008, t - lastPt);
     pointer.speed = pointer.speed * 0.6 + (d / dtm) * 0.4;
+    if (t - lastPt < 0.25) {
+      const k = Math.min(1, dtm / 0.06);
+      pvx += ((e.clientX - lastPx) / dtm - pvx) * k; pvy += ((e.clientY - lastPy) / dtm - pvy) * k;
+      pushBall(lastPx, lastPy, e.clientX, e.clientY);
+    } else pvx = pvy = 0;
     lastPx = e.clientX; lastPy = e.clientY; lastPt = t;
     pointer.sx = e.clientX;
     pointer.sy = e.clientY;
     pointer.lastMove = time;
     pointer.inside = true;
+    // the cat in the hand goes with the hand at once, not at the next frame
+    if (dragId >= 0 && cat.drag && !(import.meta.env.DEV && (window as unknown as Record<string, unknown>).__catOldSlide)) slideHeld(e.clientX, e.clientY + scrollY);
   };
   const onLeave = () => { pointer.inside = false; setHover(false); };
   /* picking the cat up: hover shows a hand, press lifts it by the scruff. The jar: press takes a treat */
@@ -944,7 +1082,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     const f = jar.foot(world);
     return Math.abs(x - f.x) < (jar.r + 9) * f.k && y < f.y + 6 && y > f.y - jar.h * 1.35 * f.k;
   };
-  const noMenu = (e: Event) => { if (dragId >= 0) e.preventDefault(); };
+  const noMenu = (e: Event) => { if (dragId >= 0 || ballDrag >= 0) e.preventDefault(); };
   const startDrag = (id: number, cx: number, cy: number) => {
     dragId = id;
     syncEnv();
@@ -969,10 +1107,10 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     root.classList.remove("yarn-dragging");
   };
   const onHoverMove = (e: PointerEvent) => {
-    if (dragId >= 0 || e.pointerType === "touch" || treat.state === "held") return;
+    if (dragId >= 0 || ballDrag >= 0 || e.pointerType === "touch" || treat.state === "held") return;
     const y = e.clientY + scrollY;
     const onCat = !cat.held() && hitCat(e.clientX, y, e.target);
-    setHover(onCat || hitJar(e.clientX, y, e.target), onCat);
+    setHover(onCat || hitJar(e.clientX, y, e.target) || ballDrag < 0 && hitBall(e.clientX, y, e.target), onCat);
   };
   const onDown = (e: PointerEvent) => {
     if (e.button > 0 || e.pointerType === "touch") return;
@@ -998,12 +1136,26 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
       startDrag(e.pointerId, e.clientX, e.clientY);
       return;
     }
+    if (hitBall(e.clientX, y, e.target)) {
+      e.preventDefault(); // (nor under the yarn)
+      ballDrag = e.pointerId;
+      syncEnv();
+      ball.held = true;
+      ball.carried = false; // (out of the cat's mouth, if that is where it was)
+      ball.userT = time;
+      ball.hold(world, pointer.x, pointer.y, L);
+      setHover(false);
+      root.classList.add("yarn-dragging");
+      getSelection()?.removeAllRanges();
+      return;
+    }
     if ((e.target as Element | null)?.closest?.(INTERACTIVE)) return;
     syncEnv();
     cat.poke(e.clientX, y);
   };
   const onUp = (e: PointerEvent) => {
     if (e.pointerId === dragId) endDrag();
+    if (e.pointerId === ballDrag) dropBall();
     if (treat.state === "held" && !treat.carried) {
       // a plain click on the jar leaves the treat with the cursor; a press-and-drag drops it on release
       if (took && performance.now() - took.t < 320 && Math.hypot(e.clientX - took.x, e.clientY - took.y) < 9) treat.carried = true;
@@ -1011,7 +1163,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
       took = null;
     }
   };
-  const onBlur = () => { endDrag(); dropTreat(); };
+  const onBlur = () => { endDrag(); dropTreat(); dropBall(); };
   const onResize = () => layout();
   /*   dispatchEvent(new CustomEvent("yarncat:summon", { detail: { x, y } }))  come here (viewport px;
    *     default: the terminal on screen, else the lower middle), sit and meow
@@ -1063,6 +1215,8 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
       syncEnv();
       lastPath = getPath();
       cat.place(env);
+      // once a visit, it walks in from the side (not for those who asked for less motion)
+      try { if (!calm && !sessionStorage.getItem("yarncat-entered")) { sessionStorage.setItem("yarncat-entered", "1"); cat.enter(); } } catch { /* no storage: no entrance */ }
       raf = requestAnimationFrame(frame);
       addEventListener("pointermove", onMove, { passive: true });
       addEventListener("pointerdown", onDown, { capture: true });
@@ -1075,7 +1229,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
       addEventListener("yarncat:summon", onSummon);
       addEventListener("yarncat:yarn", onYarn);
       addEventListener("yarncat:treats", onTreats);
-      if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__yarncat = { cat, ball, jar, treat, world, env, threads, prof, parts, anim, hit: hitCat, sendJar };
+      if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__yarncat = { cat, ball, jar, treat, world, env, threads, prof, parts, anim, hit: hitCat, sendJar, catPass, catC, sprite };
     })
     .catch(() => { /* no cat today */ });
   mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
