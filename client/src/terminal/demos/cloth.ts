@@ -1,39 +1,17 @@
 import { flipLightness, rgb, type Pane, type RGB } from "../pane";
 import { perfLevel } from "../../lib/perf";
 import { Scene, sphere as sphereMesh, grid, T } from "../render3d";
-import { SparseCholesky, gridNestedDissection } from "../sparseChol";
 import { C, type Demo } from "./types";
+import {
+  BALL_R, H, N, NV, PIN_SETS, SIM_KEYS, SIZE, SP, THICK, WIND_NAME, Y0,
+  at, clothTris, createClothSim, pinsFor, type ClothMsg, type ClothSnap,
+} from "./clothSim";
 
-// Cloth by projective dynamics (Bouaziz et al. 2014). Every step is implicit
-// (backward Euler): a local step projects each spring to its rest length, and a
-// global step solves
-//     A x = (M/h²) y + Σ w_s S_sᵀ p_s + Σ_pins w (target),
-//     A   = M/h² + Σ w_s (e_i − e_j)(e_i − e_j)ᵀ + Σ_pins w e_i e_iᵀ,
-// the same A every iteration and every step. A is factored once (sparse Cholesky
-// under a nested-dissection ordering); afterwards every pin, grab and torn spring
-// changes A by a rank-one term, so the factor is updated or downdated in place
-// along its elimination tree instead of refactored. Toggle `s` to an explicit
-// mass-spring integrator with the same springs to see why the implicit step matters.
-
-const N = 48;
-const NV = N * N;
-const SIZE = 1.6;
-const SP = SIZE / (N - 1);
-const H = 1 / 60;
-const MASS = 0.38 / NV; // a 0.38 kg sheet, ~150 g/m²
-const G = 9.81;
-const W_KIND = [80, 6, 0.4]; // structural, shear, bending (soft shear and bending let it fold)
-const W_PIN = 1e4;
-const W_GRAB = 600;
-const TEAR = 2.3;
-const ITERS = 8; // while someone is pulling at it
-const ITERS_CALM = 4; // in a breeze nobody is touching: half the solves, the same look
-const Y0 = 1.12;
-const BALL_R = 0.42;
-const THICK = 0.018;
-const WIND = [0, 2.6, 6.5];
-const WIND_NAME = ["off", "breeze", "gale"];
-const PIN_SETS = ["4 corners", "2 corners", "top edge", "none"] as const;
+// Cloth by projective dynamics, with a sparse Cholesky factor kept up to date by
+// rank-one updates (the physics and its notes are in clothSim.ts). The simulation runs
+// in a Web Worker (cloth.worker.ts): each frame this side asks for one step and draws the
+// newest positions it has, so the solves never hold up the page. Without workers (or if
+// the worker fails) the same simulation runs here, synchronously.
 
 const LIGHT = (() => {
   const l = [-0.7, 0.62, 0.42];
@@ -51,205 +29,99 @@ const FRONT: RGB[] = [
 const BACK: RGB = [92, 132, 196];
 const BANDS = 6;
 
-const at = (r: number, c: number) => r * N + c;
+/** something that runs the simulation: a worker, or the same code in this thread */
+interface Link {
+  post(m: ClothMsg): void;
+  close(): void;
+}
+
+function localLink(onSnap: (s: ClothSnap) => void): Link {
+  const sim = createClothSim();
+  let closed = false;
+  return {
+    post(m) {
+      if (closed) return;
+      const s = sim.handle(m);
+      if (s) onSnap(s);
+    },
+    close: () => void (closed = true),
+  };
+}
+
+function workerLink(onSnap: (s: ClothSnap) => void, onFail: () => void): Link | null {
+  if (typeof Worker === "undefined") return null;
+  let w: Worker;
+  try {
+    w = new Worker(new URL("./cloth.worker.ts", import.meta.url), { type: "module" });
+  } catch {
+    return null;
+  }
+  w.onmessage = e => onSnap(e.data as ClothSnap);
+  w.onerror = e => (e.preventDefault(), w.terminate(), onFail());
+  return { post: m => w.postMessage(m), close: () => w.terminate() };
+}
 
 export function clothDemo(): Demo {
-  // ── springs: structural, shear, bending ──
-  const A0: number[] = [], B0: number[] = [], K0: number[] = [];
-  const sH = new Int32Array(NV).fill(-1), sV = new Int32Array(NV).fill(-1), sD = new Int32Array(NV).fill(-1);
-  const add = (a: number, b: number, k: number) => (A0.push(a), B0.push(b), K0.push(k), A0.length - 1);
-  for (let r = 0; r < N; r++)
-    for (let c = 0; c < N; c++) {
-      if (c + 1 < N) sH[at(r, c)] = add(at(r, c), at(r, c + 1), 0);
-      if (r + 1 < N) sV[at(r, c)] = add(at(r, c), at(r + 1, c), 0);
-      if (r + 1 < N && c + 1 < N) sD[at(r, c)] = add(at(r, c), at(r + 1, c + 1), 1);
-      if (r + 1 < N && c > 0) add(at(r, c), at(r + 1, c - 1), 1);
-    }
-  const bendOf: number[] = [];
-  for (let r = 0; r < N; r++)
-    for (let c = 0; c < N; c++) {
-      if (c + 2 < N) add(at(r, c), at(r, c + 2), 2), bendOf.push(sH[at(r, c)], sH[at(r, c + 1)]);
-      if (r + 2 < N) add(at(r, c), at(r + 2, c), 2), bendOf.push(sV[at(r, c)], sV[at(r + 1, c)]);
-    }
-  const sa = Int32Array.from(A0), sb = Int32Array.from(B0), kind = Int32Array.from(K0);
-  const NS = sa.length;
-  const firstBend = NS - bendOf.length / 2;
-  const edges = new Int32Array(2 * NS);
-  for (let e = 0; e < NS; e++) (edges[2 * e] = sa[e]), (edges[2 * e + 1] = sb[e]);
-  const rest = new Float64Array(NS).map((_, e) => (kind[e] === 0 ? SP : kind[e] === 1 ? SP * Math.SQRT2 : 2 * SP));
-  const wt = new Float64Array(NS);
-
-  // triangles, two per grid square, each with the three springs along its edges
-  const tri: number[] = [], triE: number[] = [];
-  for (let r = 0; r + 1 < N; r++)
-    for (let c = 0; c + 1 < N; c++) {
-      const a = at(r, c), b = at(r, c + 1), cc = at(r + 1, c + 1), d = at(r + 1, c);
-      tri.push(a, b, cc, a, cc, d);
-      triE.push(sH[a], sV[b], sD[a], sD[a], sH[d], sV[a]);
-    }
+  const tri = clothTris();
   const NT = tri.length / 3;
-  const triAlive = new Uint8Array(NT);
 
-  // ── state ──
-  const x = new Float64Array(3 * NV), v = new Float64Array(3 * NV), x0 = new Float64Array(3 * NV);
-  const y = new Float64Array(3 * NV), b = new Float64Array(3 * NV), anchor = new Float64Array(3 * NV);
-  const diag = new Float64Array(NV);
-  const pinned = new Uint8Array(NV), pinTarget = new Float64Array(3 * NV), pinFrom = new Float64Array(3 * NV);
-  let pinT = 1;
-  const contact = new Uint8Array(NV);
-  const nrm = new Float64Array(3 * NV), tcount = new Uint8Array(NV);
-  const windF = new Float64Array(3 * NV);
-  const ball = [0.12, 0.5, -0.08];
-
-  let solver: "implicit" | "explicit" = "implicit";
-  let ordering: "nd" | "natural" = "nd";
-  let pinSet = 0, wind = 1, paused = false, ballMoves = false, tearOn = true;
-  let simT = 0, acc = 0, steps = 0;
-  let subs = 8, diverged = 0, divergeAt = 0;
-  let hCrit = 0;
-  // timings (ms, this browser)
-  let tFactor = 0, tSolve = 0, tStep = 0, tExplicit = 0, fps = 60, frameMs = 16.7;
-  let ups = 0, downs = 0, upMs = 0, tears = 0;
-  let last = { what: "factored once", k: 0, ms: 0 };
-  let natNnz = 0;
-  let chol!: SparseCholesky;
+  // ── what the simulation last reported ──
+  // Until its first snapshot (it is still factoring), draw the sheet as it starts: flat, pinned.
+  let x = new Float64Array(3 * NV);
+  for (let r = 0; r < N; r++)
+    for (let c = 0; c < N; c++) {
+      const i = 3 * at(r, c);
+      x[i] = -SIZE / 2 + c * SP;
+      x[i + 1] = Y0;
+      x[i + 2] = -0.8 + r * SP;
+    }
+  let pins = new Float64Array(0);
+  {
+    const p0 = [...pinsFor(0)];
+    pins = new Float64Array(4 * p0.length);
+    p0.forEach((i, k) => pins.set([i, x[3 * i], x[3 * i + 1], x[3 * i + 2]], 4 * k));
+  }
+  const triAlive = new Uint8Array(NT).fill(1);
+  let ball: [number, number, number] = [0.12, 0.5, -0.08];
+  let simGrabbed = -1;
+  let st: ClothSnap["st"] | null = null;
+  let spy: { Lp: Int32Array; Li: Int32Array } | null = null;
   let colHeat = new Float32Array(NV);
   let spyOcc: Uint8Array | null = null, spyG = 0;
+  let note = "", noteT = 0;
+  let fps = 60, frameMs = 16.7;
 
-  // grab / cut / orbit
+  const nrm = new Float64Array(3 * NV), tcount = new Uint8Array(NV);
+
+  const onSnap = (s: ClothSnap) => {
+    inflight = false;
+    x = s.x;
+    pins = s.pins;
+    ball = s.ball;
+    simGrabbed = s.grabbed;
+    st = s.st;
+    if (s.tri) triAlive.set(s.tri);
+    if (s.spy) (spy = s.spy), (spyOcc = null), (colHeat = new Float32Array(NV));
+    if (s.heat) for (const q of s.heat) colHeat[q] = 1;
+    if (s.note) (note = s.note), (noteT = 2.5);
+  };
+
+  // the link: a worker when possible; on failure, start over in this thread
+  let inflight = false, disposed = false;
+  let link: Link;
+  const goLocal = () => {
+    inflight = false;
+    if (!disposed) link = localLink(onSnap);
+  };
+  link = workerLink(onSnap, goLocal) ?? localLink(onSnap);
+  link.post({ t: "snap" });
+  let pendingDt = 0;
+
+  // grab / cut / orbit (picking happens here, on what is drawn)
   let mode: "none" | "grab" | "orbit" | "slash" = "none";
-  let grabbed = -1, grabDepth = 0, moved = 0;
-  let touchedAt = 0, lastIters = ITERS;
+  let grabDepth = 0, moved = 0, touchedAt = 0;
   const grabT = [0, 0, 0];
-  let note = "";
-  let noteT = 0;
 
-  const order = () => (ordering === "nd" ? gridNestedDissection(N, N) : Int32Array.from(Array(NV).keys()));
-
-  const refactor = () => {
-    const t = performance.now();
-    chol = new SparseCholesky(NV, edges, order());
-    chol.factor(diag, wt, edges);
-    tFactor = performance.now() - t;
-    colHeat = new Float32Array(NV);
-    spyOcc = null;
-  };
-
-  /** A ← A ± alpha·v vᵀ (v = e_i or e_i − e_j), on the factor, in place */
-  const rank1 = (i: number, j: number, alpha: number, sign: 1 | -1) => {
-    const t = performance.now();
-    chol.update(i, j, alpha, sign);
-    upMs += performance.now() - t;
-    for (const q of chol.lastPath) colHeat[q] = 1;
-    if (sign > 0) ups++;
-    else downs++;
-  };
-  /** run a batch of rank-one changes and record it as the latest */
-  const change = (what: string, fn: () => void) => {
-    const t = performance.now(), r0 = ups + downs;
-    fn();
-    const k = ups + downs - r0;
-    if (k) last = { what, k, ms: performance.now() - t };
-  };
-
-  const setPin = (i: number, on: boolean) => {
-    if (!!pinned[i] === on) return;
-    pinned[i] = on ? 1 : 0;
-    diag[i] += on ? W_PIN : -W_PIN;
-    rank1(i, -1, W_PIN, on ? 1 : -1);
-    if (on) for (let k = 0; k < 3; k++) (pinFrom[3 * i + k] = x[3 * i + k]), (pinTarget[3 * i + k] = x[3 * i + k]);
-  };
-  const pinsFor = (s: number) => {
-    const set = new Set<number>();
-    if (s === 0 || s === 1) set.add(at(0, 0)).add(at(0, N - 1));
-    if (s === 0) set.add(at(N - 1, 0)).add(at(N - 1, N - 1));
-    if (s === 2) for (let c = 0; c < N; c += 3) set.add(at(0, c)), set.add(at(0, N - 1));
-    return set;
-  };
-  const applyPins = () => {
-    const want = pinsFor(pinSet);
-    const k = [...want].filter(i => !pinned[i]).length + [...Array(NV).keys()].filter(i => pinned[i] && !want.has(i)).length;
-    change("pins", () => {
-      for (let i = 0; i < NV; i++) if (pinned[i] && !want.has(i)) setPin(i, false);
-      for (const i of want) setPin(i, true);
-    });
-    if (k) pinT = 0; // pins glide to their anchors; only b changes, A is already right
-  };
-
-  const tear = (e: number) => {
-    if (!wt[e]) return;
-    rank1(sa[e], sb[e], wt[e], -1);
-    wt[e] = 0;
-    tears++;
-  };
-  const tearBends = () => {
-    for (let e = firstBend; e < NS; e++) {
-      if (!wt[e]) continue;
-      const k = 2 * (e - firstBend);
-      if (!wt[bendOf[k]] || !wt[bendOf[k + 1]]) tear(e);
-    }
-  };
-  const updateTris = () => {
-    for (let t = 0; t < NT; t++) triAlive[t] = wt[triE[3 * t]] && wt[triE[3 * t + 1]] && wt[triE[3 * t + 2]] ? 1 : 0;
-  };
-
-  /** largest eigenvalue of M⁻¹K (power iteration): explicit Euler is stable only for h < 2/√λ */
-  const stability = () => {
-    let u = new Float64Array(NV).map(() => Math.random() - 0.5), lam = 0;
-    for (let it = 0; it < 60; it++) {
-      const o = new Float64Array(NV);
-      for (let e = 0; e < NS; e++) {
-        const w = wt[e];
-        if (!w) continue;
-        const d = w * (u[sa[e]] - u[sb[e]]);
-        o[sa[e]] += d;
-        o[sb[e]] -= d;
-      }
-      let nn = 0;
-      for (let i = 0; i < NV; i++) nn += o[i] * o[i];
-      nn = Math.sqrt(nn);
-      lam = nn / MASS;
-      for (let i = 0; i < NV; i++) o[i] /= nn || 1;
-      u = o;
-    }
-    hCrit = 2 / Math.sqrt(lam);
-  };
-
-  const reset = () => {
-    for (let r = 0; r < N; r++)
-      for (let c = 0; c < N; c++) {
-        const i = 3 * at(r, c);
-        x[i] = -SIZE / 2 + c * SP;
-        x[i + 1] = Y0 + (Math.random() - 0.5) * 0.002;
-        x[i + 2] = -0.8 + r * SP;
-      }
-    anchor.set(x);
-    v.fill(0);
-    for (let e = 0; e < NS; e++) wt[e] = W_KIND[kind[e]];
-    diag.fill(MASS / (H * H));
-    pinned.fill(0);
-    grabbed = -1;
-    mode = "none";
-    for (const i of pinsFor(pinSet)) {
-      pinned[i] = 1;
-      diag[i] += W_PIN;
-      for (let k = 0; k < 3; k++) pinTarget[3 * i + k] = pinFrom[3 * i + k] = x[3 * i + k];
-    }
-    pinT = 1;
-    refactor();
-    natNnz = ordering === "natural" ? chol.nnzL : natNnz || new SparseCholesky(NV, edges, Int32Array.from(Array(NV).keys())).nnzL;
-    ups = downs = 0;
-    upMs = 0;
-    tears = 0;
-    last = { what: "factored once", k: 0, ms: tFactor };
-    diverged = 0;
-    simT = 0;
-    steps = 0;
-    updateTris();
-    stability();
-  };
-
-  // ── forces ──
   const normals = () => {
     nrm.fill(0);
     tcount.fill(0);
@@ -262,218 +134,6 @@ export function clothDemo(): Demo {
       const nx = (uz * vy - uy * vz) / 6, ny = (ux * vz - uz * vx) / 6, nz = (uy * vx - ux * vy) / 6;
       for (const q of [a, bb, c]) (nrm[q] += nx), (nrm[q + 1] += ny), (nrm[q + 2] += nz), tcount[q / 3]++;
     }
-  };
-  const windAt = (t: number) => {
-    const s = WIND[wind];
-    windF.fill(0);
-    if (!s) return;
-    const ang = 0.55 + 0.35 * Math.sin(0.21 * t);
-    const gust = 0.7 + 0.3 * Math.sin(1.3 * t) + 0.18 * Math.sin(3.1 * t + 1);
-    const dx = Math.cos(ang), dz = Math.sin(ang);
-    for (let i = 0; i < NV; i++) {
-      const o = 3 * i;
-      const ax = nrm[o], ay = nrm[o + 1], az = nrm[o + 2];
-      const A = Math.hypot(ax, ay, az);
-      if (A < 1e-12) continue;
-      const k = s * gust * (0.75 + 0.25 * Math.sin(2.1 * x[o] + 1.3 * x[o + 2] - 2.4 * t));
-      const rx = dx * k - v[o], ry = 0.1 * k - v[o + 1], rz = dz * k - v[o + 2];
-      const vn = (rx * ax + ry * ay + rz * az) / A;
-      const f = 0.6 * vn * Math.abs(vn); // ½ρ C_d |v_n| v_n · area along the normal (|a| = area)
-      windF[o] = f * ax;
-      windF[o + 1] = f * ay;
-      windF[o + 2] = f * az;
-    }
-  };
-  const collide = (i: number) => {
-    const o = 3 * i;
-    let hit = 0;
-    const dx = x[o] - ball[0], dy = x[o + 1] - ball[1], dz = x[o + 2] - ball[2];
-    const d2 = dx * dx + dy * dy + dz * dz, R = BALL_R + THICK;
-    if (d2 < R * R && d2 > 1e-18) {
-      const d = Math.sqrt(d2);
-      x[o] = ball[0] + (dx / d) * R;
-      x[o + 1] = ball[1] + (dy / d) * R;
-      x[o + 2] = ball[2] + (dz / d) * R;
-      hit = 1;
-    }
-    if (x[o + 1] < THICK) (x[o + 1] = THICK), (hit = 2);
-    contact[i] = hit;
-  };
-  const friction = () => {
-    for (let i = 0; i < NV; i++) {
-      const c = contact[i];
-      if (!c) continue;
-      const o = 3 * i;
-      let nx = 0, ny = 1, nz = 0;
-      if (c === 1) {
-        const dx = x[o] - ball[0], dy = x[o + 1] - ball[1], dz = x[o + 2] - ball[2];
-        const d = Math.hypot(dx, dy, dz) || 1;
-        (nx = dx / d), (ny = dy / d), (nz = dz / d);
-      }
-      const vn = v[o] * nx + v[o + 1] * ny + v[o + 2] * nz;
-      const tx = v[o] - vn * nx, ty = v[o + 1] - vn * ny, tz = v[o + 2] - vn * nz;
-      const keep = c === 2 ? 0.55 : 0.8;
-      const n = Math.max(0, vn);
-      v[o] = tx * keep + n * nx;
-      v[o + 1] = ty * keep + n * ny;
-      v[o + 2] = tz * keep + n * nz;
-    }
-  };
-  const ballAt = (t: number) => {
-    if (ballMoves) (ball[0] = 0.12 + 0.45 * Math.sin(0.8 * t)), (ball[2] = -0.08 + 0.3 * Math.sin(0.53 * t));
-  };
-  const pinPos = () => {
-    pinT = Math.min(1, pinT + H / 0.9);
-    const k = pinT * pinT * (3 - 2 * pinT);
-    for (let i = 0; i < NV; i++)
-      if (pinned[i]) for (let q = 0; q < 3; q++) pinTarget[3 * i + q] = pinFrom[3 * i + q] + (anchor[3 * i + q] - pinFrom[3 * i + q]) * k;
-  };
-
-  let stretchMean = 0, stretchMax = 0;
-  const measureStretch = () => {
-    let sum = 0, mx = 0, cnt = 0;
-    for (let e = 0; e < NS; e++) {
-      if (kind[e] !== 0 || !wt[e]) continue;
-      const p = 3 * sa[e], q = 3 * sb[e];
-      const dx = x[p] - x[q], dy = x[p + 1] - x[q + 1], dz = x[p + 2] - x[q + 2];
-      const st = Math.sqrt(dx * dx + dy * dy + dz * dz) / rest[e] - 1;
-      sum += st;
-      cnt++;
-      if (st > mx) mx = st;
-    }
-    stretchMean = sum / Math.max(1, cnt);
-    stretchMax = mx;
-  };
-
-  // ── one implicit step: projective dynamics with the prefactored A ──
-  const stepPD = () => {
-    const t0 = performance.now();
-    simT += H;
-    ballAt(simT);
-    pinPos();
-    normals();
-    windAt(simT);
-    const damp = Math.exp(-0.35 * H);
-    const mh2 = MASS / (H * H);
-    for (let i = 0; i < NV; i++) {
-      const o = 3 * i;
-      for (let k = 0; k < 3; k++) {
-        const vk = v[o + k] * damp + H * ((k === 1 ? -G : 0) + windF[o + k] / MASS);
-        y[o + k] = x[o + k] + H * vk;
-        x0[o + k] = x[o + k];
-        x[o + k] = y[o + k];
-      }
-    }
-    let ts = 0;
-    const busy = grabbed >= 0 || performance.now() - touchedAt < 3000;
-    const lvl = perfLevel();
-    const iters = lvl === 2 ? (busy ? ITERS : ITERS_CALM) : lvl === 1 ? (busy ? 6 : 3) : busy ? 4 : 2;
-    lastIters = iters;
-    for (let it = 0; it < iters; it++) {
-      for (let i = 0; i < 3 * NV; i++) b[i] = mh2 * y[i];
-      for (let i = 0; i < NV; i++)
-        if (pinned[i]) for (let k = 0; k < 3; k++) b[3 * i + k] += W_PIN * pinTarget[3 * i + k];
-      if (grabbed >= 0) for (let k = 0; k < 3; k++) b[3 * grabbed + k] += W_GRAB * grabT[k];
-      // local step: each spring's nearest rest-length configuration
-      for (let e = 0; e < NS; e++) {
-        const w = wt[e];
-        if (!w) continue;
-        const p = 3 * sa[e], q = 3 * sb[e];
-        const dx = x[p] - x[q], dy = x[p + 1] - x[q + 1], dz = x[p + 2] - x[q + 2];
-        const s = (w * rest[e]) / (Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-12);
-        b[p] += s * dx;
-        b[p + 1] += s * dy;
-        b[p + 2] += s * dz;
-        b[q] -= s * dx;
-        b[q + 1] -= s * dy;
-        b[q + 2] -= s * dz;
-      }
-      // global step: two triangular solves with the factor of A
-      const t1 = performance.now();
-      chol.solve3(b);
-      ts += performance.now() - t1;
-      x.set(b);
-      for (let i = 0; i < NV; i++) collide(i);
-    }
-    for (let i = 0; i < 3 * NV; i++) v[i] = (x[i] - x0[i]) / H;
-    friction();
-    // springs stretched past TEAR× their rest length break: each one a rank-one downdate
-    if (tearOn) {
-      let n = 0;
-      const r0 = ups + downs, tt = performance.now();
-      for (let e = 0; e < firstBend && n < 30; e++) {
-        if (!wt[e]) continue;
-        const p = 3 * sa[e], q = 3 * sb[e];
-        const dx = x[p] - x[q], dy = x[p + 1] - x[q + 1], dz = x[p + 2] - x[q + 2], lim = TEAR * rest[e];
-        if (dx * dx + dy * dy + dz * dz > lim * lim) tear(e), n++;
-      }
-      if (n) {
-        tearBends();
-        updateTris();
-        last = { what: "tear", k: ups + downs - r0, ms: performance.now() - tt };
-      }
-    }
-    measureStretch();
-    tSolve = tSolve * 0.9 + (ts / iters) * 0.1;
-    tStep = tStep * 0.9 + (performance.now() - t0) * 0.1;
-    steps++;
-  };
-
-  // ── the baseline: explicit (symplectic Euler) mass-spring, same springs, `subs` substeps ──
-  const f = new Float64Array(3 * NV), xKeep = new Float64Array(3 * NV);
-  const stepExplicit = () => {
-    const t0 = performance.now();
-    xKeep.set(x);
-    simT += H;
-    ballAt(simT);
-    pinPos();
-    normals();
-    windAt(simT);
-    const hs = H / subs;
-    for (let s = 0; s < subs; s++) {
-      for (let i = 0; i < NV; i++) (f[3 * i] = windF[3 * i]), (f[3 * i + 1] = windF[3 * i + 1] - MASS * G), (f[3 * i + 2] = windF[3 * i + 2]);
-      for (let e = 0; e < NS; e++) {
-        const w = wt[e];
-        if (!w) continue;
-        const p = 3 * sa[e], q = 3 * sb[e];
-        const dx = x[p] - x[q], dy = x[p + 1] - x[q + 1], dz = x[p + 2] - x[q + 2];
-        const L = Math.sqrt(dx * dx + dy * dy + dz * dz) || 1e-12;
-        const k = (-w * (L - rest[e])) / L;
-        f[p] += k * dx;
-        f[p + 1] += k * dy;
-        f[p + 2] += k * dz;
-        f[q] -= k * dx;
-        f[q + 1] -= k * dy;
-        f[q + 2] -= k * dz;
-      }
-      const damp = Math.exp(-0.35 * hs);
-      for (let i = 0; i < NV; i++) {
-        const o = 3 * i;
-        if (pinned[i] || i === grabbed) {
-          const src = pinned[i] ? pinTarget : null;
-          for (let k = 0; k < 3; k++) (x[o + k] = src ? src[o + k] : grabT[k]), (v[o + k] = 0);
-          continue;
-        }
-        for (let k = 0; k < 3; k++) {
-          v[o + k] = v[o + k] * damp + (hs * f[o + k]) / MASS;
-          x[o + k] += hs * v[o + k];
-        }
-        collide(i);
-      }
-      friction();
-    }
-    measureStretch();
-    // call it once a spring sits at 3.5× its rest length: from there it only blows up
-    if (!(stretchMax < 2.5)) {
-      // show the last frame that still looked like cloth, frozen, rather than the explosion
-      diverged = performance.now();
-      divergeAt = simT;
-      x.set(xKeep);
-      v.fill(0);
-      measureStretch();
-    }
-    tExplicit = tExplicit * 0.9 + (performance.now() - t0) * 0.1;
-    steps++;
   };
 
   // ── rendering ──
@@ -630,10 +290,11 @@ export function clothDemo(): Demo {
 
   const drawSpy = (p: Pane, x0: number, y0: number, w: number, h: number) => {
     const G = Math.min(2 * w, 4 * h);
+    if (!spy) return;
     if (!spyOcc || spyG !== G) {
       spyG = G;
       spyOcc = new Uint8Array(G * G);
-      const { Lp, Li } = chol;
+      const { Lp, Li } = spy;
       for (let j = 0; j < NV; j++) {
         const gc = ((j * G) / NV) | 0;
         for (let q = Lp[j]; q < Lp[j + 1]; q++) spyOcc[(((Li[q] * G) / NV) | 0) * G + gc] = 1;
@@ -698,97 +359,56 @@ export function clothDemo(): Demo {
     const dx = cy * X + sy2 * zp, dz = -sy2 * X + cy * zp;
     return [cam.target[0] + dx, cam.target[1] + dy, cam.target[2] + dz];
   };
-  const cutAt = (i: number, rad: number) => {
-    const o = 3 * i;
-    change("cut", () => {
-      for (let e = 0; e < firstBend; e++) {
-        if (!wt[e]) continue;
-        const p = 3 * sa[e], q = 3 * sb[e];
-        const mx = (x[p] + x[q]) / 2 - x[o], my = (x[p + 1] + x[q + 1]) / 2 - x[o + 1], mz = (x[p + 2] + x[q + 2]) / 2 - x[o + 2];
-        if (mx * mx + my * my + mz * mz < rad * rad) tear(e);
-      }
-      tearBends();
-    });
-    updateTris();
-  };
-  const release = () => {
-    if (grabbed >= 0) {
-      const g = grabbed;
-      change("release", () => {
-        diag[g] -= W_GRAB;
-        rank1(g, -1, W_GRAB, -1);
-      });
-    }
-    grabbed = -1;
-  };
-  const say = (s: string) => ((note = s), (noteT = 2.5));
-
-  reset();
 
   const k3 = (n: number) => (n >= 1e4 ? (n / 1000).toFixed(0) + "k" : n.toLocaleString("en-US"));
   const ms = (t: number) => (t < 0.1 ? t.toFixed(3) : t < 10 ? t.toFixed(2) : t.toFixed(1));
+  // springs: 2 structural + 2 shear per square-ish cell, plus bending every other particle
+  const NS = 2 * N * (N - 1) + 2 * (N - 1) * (N - 1) + 2 * N * (N - 2);
 
   return {
     rows: 58,
     fontSize: 7,
     keys: "drag: grab · click: cut · right-drag: slash · s: solver · p: pins · w: wind · b: ball · o: ordering · [ ]: substeps · t: tearing · space · r · q",
     status() {
-      const sv = solver === "implicit" ? `implicit PD, ${lastIters} iters, step ${ms(tStep)} ms` : `explicit, ${subs} substeps${diverged ? " · DIVERGED" : `, step ${ms(tExplicit)} ms`}`;
-      return `cloth · ${N}×${N} · ${sv} · ${PIN_SETS[pinSet]} · wind ${WIND_NAME[wind]} · ${fps.toFixed(0)} fps${paused ? " · paused" : ""}`;
+      if (!st) return `cloth · ${N}×${N} · factoring…`;
+      const sv = st.solver === "implicit" ? `implicit PD, ${st.lastIters} iters, step ${ms(st.tStep)} ms` : `explicit, ${st.subs} substeps${st.diverged ? " · DIVERGED" : `, step ${ms(st.tExplicit)} ms`}`;
+      return `cloth · ${N}×${N} · ${sv} · ${PIN_SETS[st.pinSet]} · wind ${WIND_NAME[st.wind]} · ${fps.toFixed(0)} fps${st.paused ? " · paused" : ""}`;
     },
     side() {
-      const imp = solver === "implicit";
-      const need = Math.ceil((H / hCrit) - 1e-9);
+      if (!st) return [["cloth · implicit (projective dynamics)", C.acc], [`${N}×${N} particles · ${k3(NS)} springs · h ${(H * 1000).toFixed(1)} ms`], ["› factoring A…", C.ink]];
+      const s = st;
+      const imp = s.solver === "implicit";
+      const need = Math.ceil(H / s.hCrit - 1e-9);
       const lines: [string, string?][] = [
         [imp ? "cloth · implicit (projective dynamics)" : "cloth · explicit (symplectic Euler)", imp ? C.acc : "#e0a040"],
         [`${N}×${N} particles · ${k3(NS)} springs · h ${(H * 1000).toFixed(1)} ms`],
-        [`stretch  mean ${(stretchMean * 100).toFixed(1)}%  max ${(stretchMax * 100).toFixed(0)}%`],
-        [noteT > 0 ? "› " + note.slice(0, 36) : imp ? `› every step solves A x = b, ${lastIters}×` : "› no solve, but tiny steps", C.ink],
+        [`stretch  mean ${(s.stretchMean * 100).toFixed(1)}%  max ${(s.stretchMax * 100).toFixed(0)}%`],
+        [noteT > 0 ? "› " + note.slice(0, 36) : imp ? `› every step solves A x = b, ${s.lastIters}×` : "› no solve, but tiny steps", C.ink],
         [""],
-        [`A        n ${NV.toLocaleString("en-US")}, nnz ${k3(chol.nnzA)}, 3 rhs`],
-        [`ordering ${ordering === "nd" ? "nested dissection" : "natural (banded)"}  (o)`, C.ink],
-        [`nnz(L)   ${k3(chol.nnzL)}${ordering === "nd" ? `   natural ${k3(natNnz)}` : ""}`, C.ink],
-        [`factor   ${ms(tFactor)} ms, once`],
-        [`solve    ${ms(tSolve)} ms × ${lastIters} per step`, imp ? C.green : C.dim],
+        [`A        n ${NV.toLocaleString("en-US")}, nnz ${k3(s.nnzA)}, 3 rhs`],
+        [`ordering ${s.ordering === "nd" ? "nested dissection" : "natural (banded)"}  (o)`, C.ink],
+        [`nnz(L)   ${k3(s.nnzL)}${s.ordering === "nd" ? `   natural ${k3(s.natNnz)}` : ""}`, C.ink],
+        [`factor   ${ms(s.tFactor)} ms, once`],
+        [`solve    ${ms(s.tSolve)} ms × ${s.lastIters} per step`, imp ? C.green : C.dim],
         [""],
         ["pins, grabs, tears: rank-one, in place", C.ink],
-        [`${ups} updates · ${downs} downdates · ${ms(upMs)} ms`, C.blue],
-        [last.k ? `last ${last.what}: ${last.k} × rank-1 in ${ms(last.ms)} ms` : `last: ${last.what}`, C.blue],
-        [`refactor instead: ${ms(tFactor)} ms each`],
+        [`${s.ups} updates · ${s.downs} downdates · ${ms(s.upMs)} ms`, C.blue],
+        [s.last.k ? `last ${s.last.what}: ${s.last.k} × rank-1 in ${ms(s.last.ms)} ms` : `last: ${s.last.what}`, C.blue],
+        [`refactor instead: ${ms(s.tFactor)} ms each`],
         [""],
-        [imp ? "explicit baseline (s)" : `explicit: ${subs} substeps  ([ ])`, imp ? C.ink : "#e0a040"],
-        [`stable if h < ~${(hCrit * 1000).toFixed(2)} ms → ≥ ${need} substeps`, imp ? undefined : subs >= need ? C.green : "#e0a040"],
-        [imp ? `implicit: 1 step of ${(H * 1000).toFixed(1)} ms` : diverged ? `diverged at t = ${divergeAt.toFixed(2)} s` : `step ${ms(tExplicit)} ms`, imp ? C.green : diverged ? "#e0a040" : C.ink],
+        [imp ? "explicit baseline (s)" : `explicit: ${s.subs} substeps  ([ ])`, imp ? C.ink : "#e0a040"],
+        [`stable if h < ~${(s.hCrit * 1000).toFixed(2)} ms → ≥ ${need} substeps`, imp ? undefined : s.subs >= need ? C.green : "#e0a040"],
+        [imp ? `implicit: 1 step of ${(H * 1000).toFixed(1)} ms` : s.diverged ? `diverged at t = ${s.divergeAt.toFixed(2)} s` : `step ${ms(s.tExplicit)} ms`, imp ? C.green : s.diverged ? "#e0a040" : C.ink],
         ["timings: this browser (JS, CPU);"],
         ["emendo does these updates on GPUs."],
       ];
       return lines;
     },
     onKey(k) {
+      if (!SIM_KEYS.has(k)) return false;
       touchedAt = performance.now();
-      if (k === "s") {
-        release();
-        solver = solver === "implicit" ? "explicit" : "implicit";
-        diverged = 0;
-        say(solver === "explicit" ? `explicit Euler, ${subs} substeps of ${(H / subs * 1000).toFixed(2)} ms` : "implicit: projective dynamics");
-      } else if (k === "p") {
-        pinSet = (pinSet + 1) % PIN_SETS.length;
-        applyPins();
-        say(`pins: ${PIN_SETS[pinSet]}`);
-      } else if (k === "w") (wind = (wind + 1) % WIND.length), say(`wind: ${WIND_NAME[wind]}`);
-      else if (k === "b") (ballMoves = !ballMoves), say(ballMoves ? "ball moves" : "ball still");
-      else if (k === "o") {
-        ordering = ordering === "nd" ? "natural" : "nd";
-        refactor();
-        say(`refactored, ${ordering === "nd" ? "nested dissection" : "natural order"}: nnz(L) ${k3(chol.nnzL)}`);
-      } else if (k === "t") (tearOn = !tearOn), say(tearOn ? "tearing on" : "tearing off");
-      else if (k === "[" || k === "]") {
-        subs = Math.max(1, Math.min(64, k === "]" ? subs * 2 : subs >> 1));
-        if (solver === "explicit") reset();
-        say(`explicit: ${subs} substeps`);
-      } else if (k === " ") paused = !paused;
-      else if (k === "r") reset(), say("reset: factored once");
-      else return false;
+      if (k === "r") mode = "none";
+      link.post({ t: "key", k });
       return true;
     },
     onDown(sx, sy, p, button) {
@@ -797,7 +417,7 @@ export function clothDemo(): Demo {
       if (button === 2) {
         mode = "slash";
         const i = pick(sx, sy, p);
-        if (i >= 0) cutAt(i, 0.06);
+        if (i >= 0) link.post({ t: "cut", i, rad: 0.06 });
         return;
       }
       const i = pick(sx, sy, p);
@@ -806,15 +426,12 @@ export function clothDemo(): Demo {
         return;
       }
       mode = "grab";
-      grabbed = i;
       grabDepth = SX[3 * i + 2];
       grabT[0] = x[3 * i];
       grabT[1] = x[3 * i + 1];
       grabT[2] = x[3 * i + 2];
-      change("grab", () => {
-        diag[i] += W_GRAB;
-        rank1(i, -1, W_GRAB, 1);
-      });
+      simGrabbed = i;
+      link.post({ t: "grab", i, g: grabT.slice() });
     },
     onDrag(dx, dy, sx, sy, p) {
       touchedAt = performance.now();
@@ -825,16 +442,17 @@ export function clothDemo(): Demo {
       } else if (mode === "grab" && moved > 3) {
         const w = unproject(sx, sy, grabDepth);
         (grabT[0] = w[0]), (grabT[1] = Math.max(THICK, w[1])), (grabT[2] = w[2]);
+        link.post({ t: "aim", g: grabT.slice() });
       } else if (mode === "slash") {
         const i = pick(sx, sy, p);
-        if (i >= 0) cutAt(i, 0.05);
+        if (i >= 0) link.post({ t: "cut", i, rad: 0.05 });
       }
     },
     onUp() {
       if (mode === "grab") {
-        const g = grabbed;
-        release();
-        if (moved <= 3 && g >= 0) cutAt(g, 0.11), say("cut: every torn spring is a rank-one downdate");
+        // a click without a drag cuts where it grabbed
+        link.post({ t: "release", cut: moved <= 3 });
+        simGrabbed = -1;
       }
       mode = "none";
     },
@@ -842,28 +460,30 @@ export function clothDemo(): Demo {
       cam.zoom = Math.max(0.7, Math.min(3, cam.zoom * (dy > 0 ? 0.93 : 1.07)));
     },
     summary() {
-      return `cloth: ${steps} implicit steps on one factorization; ${ups + downs} rank-one updates in place (${ms(upMs)} ms in all), against ${ms(tFactor)} ms per refactorization.`;
+      if (!st) return "";
+      return `cloth: ${st.steps} implicit steps on one factorization; ${st.ups + st.downs} rank-one updates in place (${ms(st.upMs)} ms in all), against ${ms(st.tFactor)} ms per refactorization.`;
+    },
+    dispose() {
+      disposed = true;
+      link.close();
     },
     frame(p, dt) {
       if (dt > 0) {
         frameMs = frameMs * 0.92 + dt * 1000 * 0.08;
         fps = 1000 / frameMs;
-      }
-      if (!paused && dt > 0) {
-        if (diverged) {
-          if (performance.now() - diverged > 1600) reset();
-        } else {
-          acc = Math.min(acc + dt, 1.5 * H); // at most one step a frame: slow machines slow the sim down, never spiral
-          while (acc >= H * 0.999) {
-            acc -= H;
-            if (solver === "implicit") stepPD();
-            else stepExplicit();
-            if (diverged) break;
-          }
+        // ask for the next step; draw whatever arrived last (at most one request in flight)
+        pendingDt += dt;
+        if (!inflight && !disposed) {
+          inflight = true;
+          const busy = mode === "grab" || performance.now() - touchedAt < 3000;
+          link.post({ t: "step", dt: pendingDt, busy, lvl: perfLevel() });
+          pendingDt = 0;
         }
       }
       noteT = Math.max(0, noteT - dt);
       for (let j = 0; j < NV; j++) if (colHeat[j] > 0) colHeat[j] = Math.max(0, colHeat[j] - dt * 0.8);
+      const diverged = !!st?.diverged;
+      const grabbed = mode === "grab" ? simGrabbed : -1;
 
       p.clear();
       const sideCols = Math.ceil(285 / p.cw);
@@ -890,14 +510,12 @@ export function clothDemo(): Demo {
       rasterCloth(viewW);
       // loose particles (torn free) as specks
       for (let i = 0; i < NV; i++) if (!tcount[i]) scene.glyphS([SX[3 * i], SX[3 * i + 1], SX[3 * i + 2]], "·", rgb(FRONT[0], 0.9), 0.01);
-      let nPins = 0;
-      for (let i = 0; i < NV; i++) nPins += pinned[i];
-      for (let i = 0; i < NV; i++)
-        if (pinned[i]) {
-          const o = 3 * i;
-          scene.glyph([pinTarget[o], pinTarget[o + 1], pinTarget[o + 2]], "o", C.acc, 0.05);
-          if (nPins <= 4) scene.line([pinTarget[o], pinTarget[o + 1] + 0.02, pinTarget[o + 2]], [pinTarget[o], pinTarget[o + 1] + 0.16, pinTarget[o + 2]], "|", "#8b857a", 0.04);
-        }
+      const nPins = pins.length / 4;
+      for (let k = 0; k < pins.length; k += 4) {
+        const px = pins[k + 1], py = pins[k + 2], pz = pins[k + 3];
+        scene.glyph([px, py, pz], "o", C.acc, 0.05);
+        if (nPins <= 4) scene.line([px, py + 0.02, pz], [px, py + 0.16, pz], "|", "#8b857a", 0.04);
+      }
       if (grabbed >= 0) {
         const o = 3 * grabbed;
         scene.line([x[o], x[o + 1], x[o + 2]], [grabT[0], grabT[1], grabT[2]], "·", C.green, 0.08);
@@ -905,8 +523,8 @@ export function clothDemo(): Demo {
       }
       scene.resolve(p, { fog: [cam.dist - 0.5, cam.dist + 4], edgeK: 0.1, x1: viewW });
       if (lightTheme()) inkOnPaper(p, viewW);
-      if (diverged) {
-        const msg = ` explicit Euler diverged: h/${subs} = ${(H / subs * 1000).toFixed(2)} ms > ${(hCrit * 1000).toFixed(2)} ms · resetting `;
+      if (diverged && st) {
+        const msg = ` explicit Euler diverged: h/${st.subs} = ${((H / st.subs) * 1000).toFixed(2)} ms > ${(st.hCrit * 1000).toFixed(2)} ms · resetting `;
         p.text(Math.max(0, Math.round(viewW / 2 - msg.length / 2)), 2, msg, "#ff8a5c");
       }
 
@@ -915,9 +533,9 @@ export function clothDemo(): Demo {
       const sh = Math.max(8, Math.min(16, Math.floor((p.rows * p.ch - 470) / p.ch) - 2));
       const sw = Math.round((sh * p.ch) / p.cw);
       const sx0 = viewW + 4, sy0 = p.rows - sh - 2;
-      if (sw < sideCols - 4) {
+      if (sw < sideCols - 4 && st) {
         drawSpy(p, sx0, sy0, sw, sh);
-        p.text(sx0, sy0 + sh + 1, `L (${ordering === "nd" ? "ND" : "natural"}), nnz ${k3(chol.nnzL)}`, C.dim);
+        p.text(sx0, sy0 + sh + 1, `L (${st.ordering === "nd" ? "ND" : "natural"}), nnz ${k3(st.nnzL)}`, C.dim);
       }
       p.flush();
     },

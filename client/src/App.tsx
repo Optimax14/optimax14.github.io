@@ -12,13 +12,14 @@ import About from "./pages/About";
 import CV from "./pages/CV";
 import { ResourceLinks } from "./components/ResearchContent";
 import { profile, research } from "./data/research";
-import { origin, pageMetadata } from "./data/pages";
+import { canonicalUrl, pageMetadata } from "./data/pages";
 import { installAnalytics, trackPageView } from "./utils/analytics";
 import NotFound from "./pages/NotFound";
 import { ModeProvider, useMode } from "./lib/mode";
 import PlainSite from "./pages/PlainSite";
 import YarnCat from "./components/YarnCat";
 import { catAllowed } from "./lib/cat";
+import { LightboxHost } from "./components/Lightbox";
 import TerminalDock from "./terminal/TerminalDock";
 import { asset, cv } from "./data/research";
 function LegacyUpdate() {
@@ -153,8 +154,8 @@ export default function App() {
       ['meta[property="og:description"]', "content", meta.description],
       ['meta[name="twitter:title"]', "content", meta.title],
       ['meta[name="twitter:description"]', "content", meta.description],
-      ['meta[property="og:url"]', "content", origin + path],
-      ['link[rel="canonical"]', "href", origin + path],
+      ['meta[property="og:url"]', "content", canonicalUrl(path)],
+      ['link[rel="canonical"]', "href", canonicalUrl(path)],
     ];
     tags.forEach(([selector, attr, value]) =>
       document.querySelector(selector)?.setAttribute(attr, value)
@@ -170,6 +171,7 @@ export default function App() {
       <ModeProvider>
       <Navigation />
       <Body path={path} />
+      <LightboxHost />
       </ModeProvider>
     </ErrorBoundary>
   );

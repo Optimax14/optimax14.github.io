@@ -250,11 +250,11 @@ export default function Research() {
             return (
               <div key={g.id}>
                 <a className="rs-tree-dir" href={"#" + g.id}>
-                  <span className="rs-branch">{lastG ? "└─" : "├─"}</span> {g.dir}/
+                  <span className="rs-branch" aria-hidden="true">{lastG ? "└─" : "├─"}</span> {g.dir}/
                 </a>
                 {g.entries.map((e, ei) => (
                   <a key={e.id} href={"#" + e.id} className={"rs-tree-leaf" + (active === e.id ? " on" : "")}>
-                    <span className="rs-branch">
+                    <span className="rs-branch" aria-hidden="true">
                       {lastG ? "  " : "│ "}
                       {ei === g.entries.length - 1 ? "└─" : "├─"}
                     </span>{" "}
@@ -273,7 +273,7 @@ export default function Research() {
               <p className="rs-group-blurb">{g.blurb}</p>
               {g.entries.map(e => (
                 <article key={e.id} id={e.id} className="rs-entry">
-                  <Tile id={e.tile} className="rs-visual" />
+                  <Tile id={e.tile} className="rs-visual" zoom />
                   <div className="rs-text">
                     <h3>{e.title}</h3>
                     <Byline slug={e.record} />

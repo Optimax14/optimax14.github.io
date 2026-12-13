@@ -1,4 +1,5 @@
-import { useState, type ReactNode } from "react";
+import { isValidElement, useState, type ReactNode } from "react";
+import { ZoomImg } from "@/components/Lightbox";
 import { asset } from "@/data/research";
 import { CholeskyUpdateArt, FillCompareArt, FormationArt, NdArt, PathTreeArt, SheafArt } from "./Illustrations";
 
@@ -8,7 +9,7 @@ export function Video({ src, poster, label }: { src: string; poster: string; lab
     <video src={asset(src)} poster={asset(poster)} autoPlay muted controls playsInline aria-label={label} />
   ) : (
     <button className="poster-button" onClick={() => setOn(true)} data-track="video_play" aria-label={"Play video: " + label}>
-      <img src={asset(poster)} alt={label} loading="lazy" />
+      <img src={asset(poster)} srcSet={srcSet(poster)} sizes={srcSet(poster) && SIZES} alt={label} loading="lazy" decoding="async" />
       <span className="play mono">▶ play</span>
     </button>
   );
@@ -20,7 +21,19 @@ type TileSpec = {
   sticker?: string;
 };
 
-const img = (src: string, alt: string) => <img src={asset(src)} alt={alt} loading="lazy" />;
+// figures that also ship an 800 px copy (natural width of the original alongside), for the tiles
+const SMALLER: Record<string, number> = {
+  "research/rpx/teaser.webp": 1600,
+  "research/intelx/in-action-poster.webp": 1280,
+  "media/armor-poster.webp": 1000,
+};
+const srcSet = (src: string) =>
+  SMALLER[src] ? `${asset(src.replace(/\.webp$/, "-800.webp"))} 800w, ${asset(src)} ${SMALLER[src]}w` : undefined;
+const SIZES = "(min-width: 1100px) 460px, (min-width: 700px) 50vw, 100vw";
+
+const img = (src: string, alt: string) => (
+  <img src={asset(src)} srcSet={srcSet(src)} sizes={srcSet(src) && SIZES} alt={alt} loading="lazy" decoding="async" />
+);
 
 /** One visual per project, shared by the home page and the research page. */
 export const tiles: Record<string, TileSpec> = {
@@ -48,12 +61,15 @@ export const tiles: Record<string, TileSpec> = {
   },
 };
 
-export function Tile({ id, className = "" }: { id: string; className?: string }) {
+/** zoom: a plain image visual opens in the lightbox (not used where the tile sits inside a link) */
+export function Tile({ id, className = "", zoom = false }: { id: string; className?: string; zoom?: boolean }) {
   const t = tiles[id];
   if (!t) return null;
+  const v = t.visual;
+  const zoomable = zoom && isValidElement<{ src: string; alt: string }>(v) && v.type === "img";
   return (
     <div className={`tile tile-${t.tone} ${className}`}>
-      {t.visual}
+      {zoomable ? <ZoomImg src={v.props.src} alt={v.props.alt} loading="lazy" /> : v}
       {t.sticker && <span className="sticker">{t.sticker}</span>}
     </div>
   );

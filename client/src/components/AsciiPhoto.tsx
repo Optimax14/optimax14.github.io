@@ -47,10 +47,19 @@ export default function AsciiPhoto({
     const el = box.current!, c = cv.current!;
     const ctx = c.getContext("2d")!;
     const img = new Image();
-    img.src = asset(src);
     // optional subject mask (white = subject): only the subject is drawn in ASCII
     const mimg = mask ? new Image() : null;
-    if (mimg) mimg.src = asset(mask!);
+    // fetch the photo (and mask) only once it comes near the screen, like the lazy <img>
+    const near = new IntersectionObserver(
+      ([e]) => {
+        if (!e.isIntersecting) return;
+        near.disconnect();
+        img.src = asset(src);
+        if (mimg) mimg.src = asset(mask!);
+      },
+      { rootMargin: "600px 0px" }
+    );
+    near.observe(el);
     let cells: { ch: string; col: string; t: number; gt: number; m: number }[] = [];
     let wash: string[] = [];
     let sample: HTMLCanvasElement | null = null, washAlpha = 0;
@@ -291,14 +300,15 @@ export default function AsciiPhoto({
       el.removeEventListener("focusin", enter);
       el.removeEventListener("focusout", leave);
       io.disconnect();
+      near.disconnect();
       ro.disconnect();
       mo.disconnect();
     };
   }, [src, mask, autoLoop, fine]);
 
   return (
-    <div ref={box} className="ascii-photo" style={{ aspectRatio: String(ratio) }} tabIndex={0}>
-      <img src={asset(src)} alt={alt} loading="lazy" />
+    <div ref={box} className="ascii-photo" style={{ aspectRatio: String(ratio) }} tabIndex={0} role="img" aria-label={alt}>
+      <img src={asset(src)} alt={alt} loading="lazy" decoding="async" />
       <canvas ref={cv} aria-hidden="true" />
     </div>
   );

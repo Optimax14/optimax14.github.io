@@ -74,10 +74,15 @@ export default function Terminal({
 
   const push = useCallback((...e: Entry[]) => setEntries(prev => [...prev, ...e]), []);
 
+  // a demo asked for but not built yet (see exec); a newer command cancels it
+  const pendingDemo = useRef(-1);
+
   const stopDemo = useCallback((how = "command") => {
+    pendingDemo.current = -1;
     const d = activeDemo.current;
     if (!d) return;
     demoEnd(how);
+    d.dispose?.();
     activeDemo.current = null;
     setActiveId(-1);
     const s = d.summary?.();
@@ -133,12 +138,22 @@ export default function Terminal({
         });
       }
       if (r.demo) {
-        const demo = r.demo();
+        // Building a demo (meshes, factorizations, its first frame) is real work. Let the echo
+        // paint first, then build it in a task of its own, so the two never add up to a long task.
+        const make = r.demo;
         const id = uid++;
-        activeDemo.current = demo;
-        demoStart(text.split(/\s+/).slice(0, 2).join(" "), via);
-        setActiveId(id);
-        push({ id, kind: "demo", demo, name: text });
+        pendingDemo.current = id;
+        const build = () => {
+          if (pendingDemo.current !== id) return;
+          pendingDemo.current = -1;
+          const demo = make();
+          activeDemo.current = demo;
+          demoStart(text.split(/\s+/).slice(0, 2).join(" "), via);
+          setActiveId(id);
+          push({ id, kind: "demo", demo, name: text });
+        };
+        requestAnimationFrame(() => setTimeout(build, 0));
+        setTimeout(build, 120); // in case frames are throttled (background tab)
       }
     },
     [onPlain, push, stopDemo]
@@ -246,7 +261,10 @@ export default function Terminal({
   );
   const clickCmdRef = useRef<(c: string, via?: string) => void>(() => {});
   // leaving the page ends whatever demo was running
-  useEffect(() => () => { if (activeDemo.current) demoEnd("left"); }, []);
+  useEffect(() => () => {
+    pendingDemo.current = -1;
+    if (activeDemo.current) demoEnd("left"), activeDemo.current.dispose?.(), (activeDemo.current = null);
+  }, []);
 
   // keys pressed while the demo itself has focus (after clicking it)
   const paneKey = (e: React.KeyboardEvent<HTMLDivElement>) => {

@@ -16,7 +16,7 @@ await build({
   jsx: "automatic",
   define: { "import.meta.env.BASE_URL": JSON.stringify(base) },
 });
-const { render, pages, legacyPaths, origin, pageMetadata } = await import(
+const { render, pages, legacyPaths, pageMetadata, canonicalUrl, headExtras } = await import(
   pathToFileURL(modulePath).href
 );
 const template = readFileSync(resolve(out, "index.html"), "utf8");
@@ -41,11 +41,13 @@ for (const path of [...Object.keys(pages), ...legacyPaths]) {
     "$1" + escape(meta.title) + '"'
   );
   html = html
-    .replace(/(<link rel="canonical" href=")[^"]*"/, "$1" + origin + path + '"')
+    .replace(/(<link rel="canonical" href=")[^"]*"/, "$1" + canonicalUrl(path) + '"')
     .replace(
       /(<meta property="og:url" content=")[^"]*"/,
-      "$1" + origin + path + '"'
-    );
+      "$1" + canonicalUrl(path) + '"'
+    )
+    // JSON-LD (Person on /, ScholarlyArticle on /publications), citation_* and noindex tags
+    .replace("</head>", headExtras(path) + "</head>");
   const folder = resolve(out, "." + path);
   mkdirSync(folder, { recursive: true });
   writeFileSync(resolve(folder, "index.html"), html);
@@ -59,7 +61,7 @@ writeFileSync(
   '<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">' +
     Object.keys(pages)
       .filter(p => p !== "/experience")
-      .map(p => "<url><loc>" + origin + p + "</loc></url>")
+      .map(p => "<url><loc>" + canonicalUrl(p) + "</loc></url>")
       .join("") +
     "</urlset>"
 );

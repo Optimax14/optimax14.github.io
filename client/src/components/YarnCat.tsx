@@ -19,12 +19,22 @@ export default function YarnCat({ path }: { path: string }) {
           if (!dead && layer.current) stop = m.startYarnCat(layer.current, () => pathRef.current, calm);
         })
         .catch(() => {});
+    // Not before the page has settled: its load event, a moment more, then the browser's next idle
+    // stretch. The engine, three.js and the model (some 0.7 MB in all) never compete with first render.
     const w = window as Window & { requestIdleCallback?: (cb: () => void, o?: { timeout: number }) => number; cancelIdleCallback?: (id: number) => void };
-    const id = w.requestIdleCallback ? w.requestIdleCallback(go, { timeout: 2500 }) : window.setTimeout(go, 1200);
+    let timer = 0, idleId = 0;
+    const whenIdle = () => {
+      if (w.requestIdleCallback) idleId = w.requestIdleCallback(go, { timeout: 4000 });
+      else timer = window.setTimeout(go, 800);
+    };
+    const settled = () => { timer = window.setTimeout(whenIdle, 1500); };
+    if (document.readyState === "complete") settled();
+    else addEventListener("load", settled, { once: true });
     return () => {
       dead = true;
-      if (w.cancelIdleCallback) w.cancelIdleCallback(id);
-      else clearTimeout(id);
+      removeEventListener("load", settled);
+      clearTimeout(timer);
+      if (idleId && w.cancelIdleCallback) w.cancelIdleCallback(idleId);
       stop?.();
     };
   }, []);

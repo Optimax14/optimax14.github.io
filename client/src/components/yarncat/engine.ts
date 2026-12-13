@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+import { loadClips } from "./clips";
 import { asset } from "@/data/research";
 import { makeCat, type CatAnim, type Sidecar } from "./anim";
 import { World, type Rect } from "./world";
@@ -25,6 +27,7 @@ const clamp = (x: number, a: number, b: number) => (x < a ? a : x > b ? b : x);
 const rand = (a: number, b: number) => a + Math.random() * (b - a);
 
 const MODEL = "cat/cat.glb";
+const CLIPS = "cat/anim.bin"; // (the model's clips, apart from it and small: scripts/cat/pack)
 const SIDECAR = "cat/clips.json";
 const RAMP = " .,:;-~=+*x#%&@";
 const YARN = [214, 30, 40];
@@ -51,7 +54,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
   jarC.className = "yarn-sprite";
   treatC.className = "yarn-sprite";
   layer.append(band, jarC, ballC, catC, treatC);
-  band.style.cssText = "position:absolute;top:0;left:0;width:0;height:0;pointer-events:none;z-index:-1";
+  band.style.cssText = "position:absolute;top:0;left:0;width:100%;height:0;pointer-events:none;z-index:-1"; // (as wide as the page: canvases are held to their parent's width)
   catC.style.zIndex = "15";
   ballC.style.zIndex = "16";
   jarC.style.zIndex = "13";
@@ -506,6 +509,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
         st.c.width = wpx;
         st.c.height = hpx;
         st.c.style.width = wpx / dpr + "px";
+        st.c.style.maxWidth = "none";
         st.c.style.height = hpx / dpr + "px";
         st.ink = false;
       }
@@ -1560,8 +1564,10 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
 
   layout();
   const loader = new GLTFLoader();
+  loader.setMeshoptDecoder(MeshoptDecoder);
   Promise.all([
-    loader.loadAsync(asset(MODEL)),
+    // (model and clips are fetched side by side; the clips need the model's nodes to bind to)
+    (() => { const clips = fetch(asset(CLIPS)); clips.catch(() => {}); return loader.loadAsync(asset(MODEL)).then(async g => { g.animations = await loadClips(clips, g, MeshoptDecoder); return g; }); })(),
     fetch(asset(SIDECAR)).then(r => (r.ok ? (r.json() as Promise<Sidecar>) : null)).catch(() => null),
   ])
     .then(([g, sc]) => {

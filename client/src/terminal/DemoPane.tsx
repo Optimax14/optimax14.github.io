@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useId, useRef, useState, type KeyboardEvent } from "react";
 import { Pane, flipLightness } from "./pane";
 import type { Demo } from "./demos/types";
 import { idleSeconds, onWake, poke } from "../lib/idle";
@@ -17,6 +17,11 @@ export default function DemoPane({ demo, active, onKey }: { demo: Demo; active: 
   const pane = useRef<Pane | null>(null);
   const visible = useRef(true);
   const holding = useRef(false);
+  const keysId = useId();
+  // with reduced motion a demo shows a still frame until someone clicks, focuses or keys into it
+  const [calm] = useState(() => typeof matchMedia !== "undefined" && matchMedia("(prefers-reduced-motion: reduce)").matches);
+  const [engaged, setEngaged] = useState(false);
+  const still = calm && !engaged;
 
   useEffect(() => {
     const c = canvas.current!;
@@ -35,6 +40,13 @@ export default function DemoPane({ demo, active, onKey }: { demo: Demo; active: 
 
   useEffect(() => {
     if (!active) return;
+    if (still) {
+      // a short warm-up so the still frame shows the demo doing something, then stop
+      const p = pane.current;
+      if (p) for (let i = 0; i < 24 && !demo.done?.(); i++) demo.frame(p, 1 / 30);
+      if (status.current) status.current.textContent = demo.status();
+      return;
+    }
     let raf = 0,
       last = performance.now(),
       unwake: (() => boolean) | null = null;
@@ -85,7 +97,7 @@ export default function DemoPane({ demo, active, onKey }: { demo: Demo; active: 
       cancelAnimationFrame(raf);
       unwake?.();
     };
-  }, [demo, active]);
+  }, [demo, active, still]);
 
   useEffect(() => {
     const c = canvas.current!;
@@ -100,6 +112,7 @@ export default function DemoPane({ demo, active, onKey }: { demo: Demo; active: 
     };
     const onDown = (e: PointerEvent) => {
       if (!active) return;
+      setEngaged(true);
       down = true;
       holding.current = true;
       lx = e.clientX;
@@ -152,8 +165,11 @@ export default function DemoPane({ demo, active, onKey }: { demo: Demo; active: 
       ref={box}
       className={"demo" + (active ? " live" : "")}
       tabIndex={active ? 0 : -1}
-      onKeyDown={active ? onKey : undefined}
-      onFocus={() => setFocused(true)}
+      role={active ? "group" : undefined}
+      aria-label={active ? "Live demo" : undefined}
+      aria-describedby={active ? keysId : undefined}
+      onKeyDown={active ? e => (setEngaged(true), onKey?.(e)) : undefined}
+      onFocus={() => (setFocused(true), active && setEngaged(true))}
       onBlur={() => setFocused(false)}
     >
       <div className="demo-canvas">
@@ -163,8 +179,8 @@ export default function DemoPane({ demo, active, onKey }: { demo: Demo; active: 
       <div className="demo-status">
         <span ref={status}>{demo.status()}</span>
         {active && (
-          <span className="demo-keys">
-            {focused ? demo.keys.replace(/\s*·\s*q(: quit)?$/, "") + " · q/esc: back to typing" : "click the demo to use its keys · " + demo.keys.replace(/\s*·\s*q(: quit)?$/, "")}
+          <span className="demo-keys" id={keysId}>
+            {still ? "paused for reduced motion · click the demo to play · " + demo.keys.replace(/\s*·\s*q(: quit)?$/, "") : focused ? demo.keys.replace(/\s*·\s*q(: quit)?$/, "") + " · q/esc: back to typing" : "click the demo to use its keys · " + demo.keys.replace(/\s*·\s*q(: quit)?$/, "")}
           </span>
         )}
       </div>
