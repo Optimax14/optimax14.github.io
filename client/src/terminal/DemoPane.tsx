@@ -1,15 +1,22 @@
-import { useEffect, useRef } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { Pane, flipLightness } from "./pane";
 import type { Demo } from "./demos/types";
+import { idleSeconds, onWake, poke } from "../lib/idle";
+import { perfLevel, reportFrame } from "../lib/perf";
+import { Pacer } from "../lib/pace";
+import { demoInput } from "@/utils/analytics";
 
 /** Hosts one demo: a canvas grid plus a status bar. Only the active pane animates;
  *  stopped panes keep their last frame. */
-export default function DemoPane({ demo, active }: { demo: Demo; active: boolean }) {
+export default function DemoPane({ demo, active, onKey }: { demo: Demo; active: boolean; onKey?: (e: KeyboardEvent<HTMLDivElement>) => void }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [focused, setFocused] = useState(false);
   const canvas = useRef<HTMLCanvasElement>(null);
   const status = useRef<HTMLSpanElement>(null);
   const side = useRef<HTMLDivElement>(null);
   const pane = useRef<Pane | null>(null);
   const visible = useRef(true);
+  const holding = useRef(false);
 
   useEffect(() => {
     const c = canvas.current!;
@@ -29,12 +36,36 @@ export default function DemoPane({ demo, active }: { demo: Demo; active: boolean
   useEffect(() => {
     if (!active) return;
     let raf = 0,
-      last = performance.now();
+      last = performance.now(),
+      unwake: (() => boolean) | null = null;
+    // full rate while someone is around; after 20 s idle, 12 fps; after 60 s, stop until they move.
+    // A demo that just started counts as activity.
+    const IDLE_SLOW = 20, IDLE_STOP = 60;
+    const pacer = new Pacer();
+    poke();
     const loop = (t: number) => {
+      const idle = idleSeconds();
+      if (idle > IDLE_STOP) {
+        unwake = onWake(() => {
+          unwake = null;
+          last = performance.now();
+          raf = requestAnimationFrame(loop);
+        });
+        return;
+      }
+      // ASCII at 30 fps reads the same as 60 and costs half; full rate only while dragging in it
+      // 30 fps reads the same as 60 for ASCII and costs half; 60 while dragging in it
+      const target = idle > IDLE_SLOW ? 1000 / 12 : holding.current && perfLevel() === 2 ? 1000 / 60 : perfLevel() === 0 ? 1000 / 20 : 1000 / 30;
+      if (!pacer.tick(t, target)) {
+        raf = requestAnimationFrame(loop);
+        return;
+      }
       const dt = Math.max(0, Math.min(0.05, (t - last) / 1000));
       last = t;
       if (visible.current && pane.current && !document.hidden) {
+        const w0 = performance.now();
         demo.frame(pane.current, dt);
+        reportFrame(performance.now() - w0, "demo", target);
         if (status.current) status.current.textContent = demo.status();
         if (side.current && demo.side) {
           // side colors are written for the dark theme; on paper, flip them like the canvas does
@@ -50,12 +81,16 @@ export default function DemoPane({ demo, active }: { demo: Demo; active: boolean
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);
-    return () => cancelAnimationFrame(raf);
+    return () => {
+      cancelAnimationFrame(raf);
+      unwake?.();
+    };
   }, [demo, active]);
 
   useEffect(() => {
     const c = canvas.current!;
     let down = false,
+      moved = 0,
       lx = 0,
       ly = 0;
     const cell = (e: PointerEvent) => {
@@ -66,8 +101,13 @@ export default function DemoPane({ demo, active }: { demo: Demo; active: boolean
     const onDown = (e: PointerEvent) => {
       if (!active) return;
       down = true;
+      holding.current = true;
       lx = e.clientX;
       ly = e.clientY;
+      moved = 0;
+      demoInput("click");
+      // clicking the demo hands it the keyboard (its letter keys); esc or typing gives it back
+      box.current?.focus({ preventScroll: true });
       c.setPointerCapture(e.pointerId);
       const [x, y] = cell(e);
       demo.onDown?.(x, y, pane.current!, e.button);
@@ -77,17 +117,20 @@ export default function DemoPane({ demo, active }: { demo: Demo; active: boolean
       if (!down || !active) return;
       const [x, y] = cell(e);
       demo.onDrag?.(e.clientX - lx, e.clientY - ly, x, y, pane.current!);
+      if (moved < 6 && (moved += Math.abs(e.clientX - lx) + Math.abs(e.clientY - ly)) >= 6) demoInput("drag");
       lx = e.clientX;
       ly = e.clientY;
     };
     const onUp = () => {
       if (down) demo.onUp?.();
       down = false;
+      holding.current = false;
     };
     const onWheel = (e: WheelEvent) => {
       if (!active || !demo.onWheel || !e.ctrlKey) return;
       e.preventDefault();
       demo.onWheel(e.deltaY);
+      demoInput("wheel");
     };
     c.addEventListener("pointerdown", onDown);
     c.addEventListener("pointermove", onMove);
@@ -105,14 +148,25 @@ export default function DemoPane({ demo, active }: { demo: Demo; active: boolean
   }, [demo, active]);
 
   return (
-    <div className={"demo" + (active ? " live" : "")}>
+    <div
+      ref={box}
+      className={"demo" + (active ? " live" : "")}
+      tabIndex={active ? 0 : -1}
+      onKeyDown={active ? onKey : undefined}
+      onFocus={() => setFocused(true)}
+      onBlur={() => setFocused(false)}
+    >
       <div className="demo-canvas">
         <canvas ref={canvas} aria-label={demo.status()} role="img" />
         {demo.side && <div className="demo-side" ref={side} aria-hidden="true" />}
       </div>
       <div className="demo-status">
         <span ref={status}>{demo.status()}</span>
-        {active && <span className="demo-keys">{demo.keys}</span>}
+        {active && (
+          <span className="demo-keys">
+            {focused ? demo.keys.replace(/\s*·\s*q(: quit)?$/, "") + " · q/esc: back to typing" : "click the demo to use its keys · " + demo.keys.replace(/\s*·\s*q(: quit)?$/, "")}
+          </span>
+        )}
       </div>
     </div>
   );

@@ -645,3 +645,14 @@ export const rpxFacts = {
   evaluations: 65,
   phases: 3,
 };
+
+/** The recruiter summary ("hire me" block): three results and a stack, all restated
+ *  from the records and skills above. emendo is private: words only, no links. */
+export const hireSummary = {
+  results: [
+    { slug: "formation-mpc", context: "Large-fleet formation MPC · submitted to ECC 2027" },
+    { slug: "cholesky-modification", context: "Dynamic sparse Cholesky on GPUs (emendo) · NVIDIA B200" },
+    { slug: "rpx", context: "RPX perception benchmark · under review at ICRA 2027" },
+  ],
+  stack: ["CUDA", "C/C++", "Julia", "Python", "PyTorch", "ROS 2", "Isaac Lab", "HPC/Slurm"],
+};

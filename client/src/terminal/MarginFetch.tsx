@@ -6,13 +6,16 @@ import { asset } from "@/data/research";
 import { fetchJoints } from "@/data/fetch-rig";
 import { Pane, rgb, type RGB, type Vec3 } from "./pane";
 import { Scene, grid, type Mat, type Mesh } from "./render3d";
+import { idleSeconds, onWake } from "@/lib/idle";
+import { Pacer } from "@/lib/pace";
 
 /** Fetch, the mobile manipulator, as colored ASCII in the page margin: the real meshes
  *  (decimated once), posed through the URDF joints. Its head follows the pointer, the arm
  *  reaches toward it, a click closes the gripper, and left alone it waves. */
 
-const FONT = 4;
-const ROWS = 82;
+// 5 px cells (rows trimmed to keep the canvas height): 4 px glyphs read as gray specks
+const FONT = 5;
+const ROWS = 59;
 const TUCK: Record<string, number> = {
   torso_lift_joint: 0.06,
   shoulder_pan_joint: 1.32,
@@ -314,11 +317,7 @@ export default function MarginFetch() {
     // make Pane's background fill a no-op so the page shows through in either theme
     c.getContext("2d", { alpha: true });
     const p = new Pane(c, ROWS, FONT);
-    Object.defineProperty(p, "bg", {
-      get: () => "rgba(0,0,0,0)",
-      set: () => {},
-      configurable: true,
-    });
+    p.transparent = true; // flush clears instead of filling, so the page shows through
 
     const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
     const scene = new Scene();
@@ -602,11 +601,6 @@ export default function MarginFetch() {
     };
 
     const draw = () => {
-      const ctx = p.ctx;
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, c.width, c.height);
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       p.clear();
       if (!model) return;
       model.root.rotation.y = yaw;
@@ -666,9 +660,23 @@ export default function MarginFetch() {
       wrist_roll_joint: 0,
     };
 
+    const pacer = new Pacer();
+    let unwake: (() => void) | null = null;
     const frame = (now: number) => {
+      // decoration: 30 fps while someone is around, a gentle 15 fps while they read, and
+      // asleep (no frames at all) after 90 s without input, until the next sign of life
+      const idle = idleSeconds();
+      if (idle > 90) {
+        raf = 0;
+        unwake = onWake(() => {
+          unwake = null;
+          last = performance.now();
+          raf = requestAnimationFrame(frame);
+        });
+        return;
+      }
       raf = requestAnimationFrame(frame);
-      if (!visible || document.hidden || now - last < 33) return;
+      if (!visible || document.hidden || !pacer.tick(now, 1000 / (idle > 20 ? 15 : 30))) return;
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       if (!model || !tipNode) return;
@@ -840,6 +848,7 @@ export default function MarginFetch() {
     raf = requestAnimationFrame(frame);
     return () => {
       cancelAnimationFrame(raf);
+      unwake?.();
       removeEventListener("pointermove", onMove);
       removeEventListener("pointerdown", onDown);
       io.disconnect();

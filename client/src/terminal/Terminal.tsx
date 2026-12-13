@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import DemoPane from "./DemoPane";
 import { COMMANDS, run, type Line, type Seg } from "./commands";
 import type { Demo } from "./demos/types";
-import { trackEvent } from "@/utils/analytics";
+import { demoEnd, demoInput, demoStart, trackEvent } from "@/utils/analytics";
 import { useLocation } from "wouter";
 import { registerTerminal } from "./bus";
 
@@ -74,25 +74,28 @@ export default function Terminal({
 
   const push = useCallback((...e: Entry[]) => setEntries(prev => [...prev, ...e]), []);
 
-  const stopDemo = useCallback(() => {
+  const stopDemo = useCallback((how = "command") => {
     const d = activeDemo.current;
     if (!d) return;
+    demoEnd(how);
     activeDemo.current = null;
     setActiveId(-1);
     const s = d.summary?.();
     if (s) push({ id: uid++, kind: "line", line: [{ t: "└ " + s, c: "d" }] });
   }, [push]);
 
-  const execRef = useRef<((raw: string, typed?: boolean) => void) | null>(null);
+  const execRef = useRef<((raw: string, typed?: boolean, via?: string) => void) | null>(null);
   const exec = useCallback(
-    (raw: string, typed = true) => {
+    (raw: string, typed = true, via = typed ? "typed" : "auto") => {
       const text = raw.trim();
+      // "q" on its own just closes the running demo
+      if (activeDemo.current && /^(q|quit)$/i.test(text)) return stopDemo("q");
       stopDemo();
       push({ id: uid++, kind: "echo", text });
       if (!text) return;
       history.current.push(text);
       hIdx.current = history.current.length;
-      if (typed) trackEvent("terminal_command", { command: text.split(/\s+/).slice(0, 2).join(" ") });
+      if (typed) trackEvent("terminal_command", { command: text.split(/\s+/).slice(0, 2).join(" "), via });
       const r = run(text);
       if (r.action === "clear") return setEntries([]);
       if (r.action === "plain") return onPlain();
@@ -133,6 +136,7 @@ export default function Terminal({
         const demo = r.demo();
         const id = uid++;
         activeDemo.current = demo;
+        demoStart(text.split(/\s+/).slice(0, 2).join(" "), via);
         setActiveId(id);
         push({ id, kind: "demo", demo, name: text });
       }
@@ -193,10 +197,14 @@ export default function Terminal({
   const onKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     touched.current = true;
     if (typing) setTyping(false);
+    // Letters always type here, so a running demo never swallows a question. With the box
+    // empty, the keys that can't start a sentence still reach the demo (space, ←/→, [ ], Enter);
+    // a demo's letter keys work once the demo itself is clicked (see paneKey).
     const demo = activeDemo.current;
-    if (demo && !value) {
-      if (e.key === "q" || e.key === "Escape") return e.preventDefault(), stopDemo();
-      if (demo.onKey?.(e.key)) return e.preventDefault();
+    if (demo) {
+      if (e.key === "Escape") return e.preventDefault(), stopDemo("esc");
+      const plain = !e.ctrlKey && !e.metaKey && !e.altKey;
+      if (plain && !value && DEMO_KEYS.has(e.key) && demo.onKey?.(e.key)) return e.preventDefault(), demoInput("key", e.key);
     }
     if (e.key === "Enter") {
       exec(value);
@@ -216,7 +224,7 @@ export default function Terminal({
       e.preventDefault();
       push({ id: uid++, kind: "echo", text: value + "^C" });
       setValue("");
-      stopDemo();
+      stopDemo("ctrl-c");
     } else if (e.ctrlKey && e.key === "l") {
       e.preventDefault();
       stopDemo();
@@ -232,17 +240,43 @@ export default function Terminal({
           const r = root.current?.getBoundingClientRect();
           if (r && (r.top < 0 || r.bottom > innerHeight)) root.current!.scrollIntoView({ behavior: "smooth", block: "center" });
         }
-        clickCmdRef.current(c);
+        clickCmdRef.current(c, "link");
       }, kind),
     [kind]
   );
-  const clickCmdRef = useRef<(c: string) => void>(() => {});
+  const clickCmdRef = useRef<(c: string, via?: string) => void>(() => {});
+  // leaving the page ends whatever demo was running
+  useEffect(() => () => { if (activeDemo.current) demoEnd("left"); }, []);
 
-  const clickCmd = (c: string) => {
+  // keys pressed while the demo itself has focus (after clicking it)
+  const paneKey = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    const demo = activeDemo.current;
+    if (!demo || e.ctrlKey || e.metaKey || e.altKey) return;
+    touched.current = true;
+    if (e.key === "Escape" || e.key === "q") {
+      e.preventDefault();
+      stopDemo(e.key === "q" ? "q" : "esc");
+      return input.current?.focus({ preventScroll: true });
+    }
+    if (e.key === "Tab") return;
+    if (demo.onKey?.(e.key)) return e.preventDefault(), demoInput("key", e.key);
+    // anything the demo doesn't use goes to the prompt, so typing just works
+    if (e.key.length === 1 || e.key === "Backspace") {
+      e.preventDefault();
+      setTyping(false);
+      setValue(v => (e.key === "Backspace" ? v.slice(0, -1) : v + e.key));
+      input.current?.focus({ preventScroll: true });
+    } else if (e.key === "Enter") {
+      e.preventDefault();
+      input.current?.focus({ preventScroll: true });
+    }
+  };
+
+  const clickCmd = (c: string, via = "click") => {
     touched.current = true;
     setTyping(false);
     setValue("");
-    exec(c);
+    exec(c, true, via);
     input.current?.focus({ preventScroll: true });
   };
 
@@ -291,7 +325,7 @@ export default function Terminal({
               </div>
             </div>
           ) : (
-            <DemoPane key={e.id} demo={e.demo} active={e.id === activeId} />
+            <DemoPane key={e.id} demo={e.demo} active={e.id === activeId} onKey={paneKey} />
           )
         )}
         <label className="t-line t-input">
@@ -332,6 +366,9 @@ export default function Terminal({
     </div>
   );
 }
+
+/** keys that can't begin a message, so they may drive a demo straight from the prompt */
+const DEMO_KEYS = new Set([" ", "ArrowLeft", "ArrowRight", "[", "]", "Enter"]);
 
 const DEMOS: [string, string][] = [
   ["armor", "armor"],

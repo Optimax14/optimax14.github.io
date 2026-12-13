@@ -4,6 +4,10 @@ import { asset } from "@/data/research";
 import { makeCat, type CatAnim, type Sidecar } from "./anim";
 import { World, type Rect } from "./world";
 import { Ball, Cat, Jar, Treat, type Clips, type Env, type Fx, type Pointer } from "./brain";
+import { idleSeconds, onWake } from "@/lib/idle";
+import { tally } from "@/utils/analytics";
+import { onPerfLevel, perfLevel, reportFrame } from "@/lib/perf";
+import { FUR_LOW, FUR_TOP, INK_MAX, INK_MIN_V, makeGlyphGpu, MAX_HIDE, type GlyphGpu } from "./glyphgpu";
 
 /**
  * YarnCat: a 3D cat (and its ball of yarn) living in a world made of the page (world.ts), with its
@@ -33,24 +37,26 @@ const threads = new Map<string, { x: number; y: number; t: number }[]>();
 type Part = { x: number; y: number; vx: number; vy: number; life: number; max: number; ch: string; kind: number; size: number };
 
 export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: boolean): () => void {
-  const band = document.createElement("canvas");
+  if (perfLevel() === 0) return () => {}; // a machine with nothing to spare: no cat
+  const band = document.createElement("div"); // (the thread's strips: see placeBand)
   const catC = document.createElement("canvas");
   const ballC = document.createElement("canvas");
   const jarC = document.createElement("canvas");
   const treatC = document.createElement("canvas");
+  const xn = { band: 0, resize: 0, grow: 0, mask: 0, ball: 0 };
+  let xskip = ""; // (measuring, ?catprof: parts of a frame's work left out, to see what each costs)
   band.className = "yarn-band";
   catC.className = "yarn-sprite";
   ballC.className = "yarn-sprite";
   jarC.className = "yarn-sprite";
   treatC.className = "yarn-sprite";
   layer.append(band, jarC, ballC, catC, treatC);
-  band.style.zIndex = "-1";
+  band.style.cssText = "position:absolute;top:0;left:0;width:0;height:0;pointer-events:none;z-index:-1";
   catC.style.zIndex = "15";
   ballC.style.zIndex = "16";
   jarC.style.zIndex = "13";
   jarC.style.display = "none";
   treatC.style.display = "none";
-  const bctx = band.getContext("2d")!;
   const cctx = catC.getContext("2d")!;
   const lctx = ballC.getContext("2d")!;
   const jctx = jarC.getContext("2d")!;
@@ -105,14 +111,15 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     sizePass(catPass, L * 1.7, L * 1.45);
     sizePass(ballPass, L * 0.46, L * 0.46);
     sizePass(jarPass, L * 0.66, L * 0.72);
-    sprite.cat = { w: catPass.cols * cw, h: catPass.rows * ch, head: L * 0.7 };
+    sprite.cat = { w: catPass.cols * cw, h: catPass.rows * ch, head: Math.round(L * 0.7 * dpr) / dpr }; // (whole device px: the picture may be put under it as an image)
     sprite.ball = { w: ballPass.cols * cw, h: ballPass.rows * ch, head: L * 0.1 };
     sprite.jar = { w: jarPass.cols * cw, h: jarPass.rows * ch, head: 0 };
     for (const [c, s, x] of [[catC, sprite.cat, cctx], [ballC, sprite.ball, lctx], [jarC, sprite.jar, jctx]] as const) {
       c.width = Math.ceil(s.w * dpr);
       c.height = Math.ceil((s.h + s.head) * dpr);
-      c.style.width = s.w + "px";
-      c.style.height = s.h + s.head + "px";
+      // (shown at exactly its own pixels: a canvas a fraction of a pixel wider than its box is resampled)
+      c.style.width = c.width / dpr + "px";
+      c.style.height = c.height / dpr + "px";
       x.setTransform(dpr, 0, 0, dpr, 0, 0);
     }
     ball.r = L * 0.15;
@@ -125,6 +132,16 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     treatDrawn = "";
     paper = getComputedStyle(document.body).backgroundColor;
     if (!paper || /rgba\(.*, 0\)|transparent/.test(paper)) paper = light ? "#f7f5ef" : "#0e0e10";
+    parsePaper();
+    if (gg) {
+      gg.size(catPass.cols, catPass.rows, cw, ch, dpr, blit);
+      if (blit) { const [pw, ph] = gg.pageSize(); blitImg = new ImageData(pw, ph); blitBuf = new Uint8Array(blitImg.data.buffer); blitHas = false; }
+      flagsBuf = new Uint8Array(catPass.cols * catPass.rows * 4);
+      atlasDirty = true;
+    }
+    glC.style.width = glC.width / dpr + "px";
+    glC.style.height = glC.height / dpr + "px";
+    setGpu(gpu);
     world.invalidate();
     bandTop = -1e9; // re-place and redraw the scenery
   };
@@ -155,12 +172,191 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
   const heldDir = new THREE.Vector3();
   let passE = E;
 
-  type Snap = { ox: number; oy: number; fade: number; fx: number; fy: number; hand: boolean; sx: number; sy: number };
+  /** a picture's pose: where its window, feet and scruff were, and the shadow that goes with it
+   *  (shx, shy, shr: document px; shk: strength, 0 for none). Everything drawn for that picture
+   *  (glyphs, shadow, the sprite's place) comes from here, never from a later frame of the cat */
+  type Snap = { ox: number; oy: number; fade: number; fx: number; fy: number; hand: boolean; sx: number; sy: number; shx: number; shy: number; shr: number; shk: number };
   type Pass = { rt: THREE.WebGLRenderTarget; buf: Uint8Array; back: Uint8Array; cols: number; rows: number; pending: boolean; has: boolean; snap: Snap | null; gen: number; fresh: boolean };
   const mkPass = (): Pass => ({ rt: new THREE.WebGLRenderTarget(2, 3), buf: new Uint8Array(24), back: new Uint8Array(24), cols: 1, rows: 1, pending: false, has: false, snap: null, gen: 0, fresh: false });
   const catPass = mkPass(), ballPass = mkPass(), jarPass = mkPass();
   const TW = 56, TH = 30;
   let treatDrawn = "";
+
+  /* ───────── the cat's glyphs on the GPU (glyphgpu.ts): the renderer's own canvas is the cat's
+   * sprite, and the 2D sprite over it carries only the reactions. `toGlyphs` below is the same thing
+   * on the CPU: the jar's, and the cat's too where the GPU path is not to be had ───────── */
+  const glC = renderer.domElement;
+  glC.className = "yarn-sprite";
+  glC.style.zIndex = "15";
+  glC.style.display = "none";
+  layer.insertBefore(glC, catC);
+  cleanup.push(() => glC.remove());
+  let gg: GlyphGpu | null = null;
+  let gpu = false;
+  // Where the glyphs go. Chromium puts a WebGL canvas's new picture and the page's new layout on
+  // screen in the same frame, so there the renderer's canvas is the sprite itself. Firefox presents
+  // WebGL canvases on their own clock: the sprite's new place and its new picture would show a
+  // frame apart, a cat that jitters by a cell as it walks. Anywhere but Chromium the page pass is
+  // drawn into a target instead and its pixels are put on the 2D sprite in the same frame (one
+  // readback of finished pixels: no glyph work on the CPU). "cat-gpu" = "blit" / "direct" forces one.
+  const gpuPref = (() => { try { return localStorage.getItem("cat-gpu"); } catch { return null; } })();
+  const blit = gpuPref === "blit" || (gpuPref !== "direct" && !/Chrome\//.test(navigator.userAgent));
+  let blitImg: ImageData | null = null, blitBuf = new Uint8Array(4), blitHas = false, blitNew = false;
+  try {
+    if (localStorage.getItem("cat-gpu") !== "0") { gg = makeGlyphGpu(renderer); gpu = gg.ok(); }
+  } catch { gg = null; }
+  let atlasDirty = true, maskKey = "", flagsAt = -1e9, flagsPending = false, flagsBuf = new Uint8Array(4), gpuTests = 0, gpuTestAt = 0, partsShown = true;
+  let paperRGB: [number, number, number] = [0.055, 0.055, 0.063];
+  const parsePaper = () => {
+    const m = paper.match(/rgba?\(\s*([\d.]+)[,\s]+([\d.]+)[,\s]+([\d.]+)/), h = paper.match(/^#([0-9a-f]{6})$/i);
+    if (m) paperRGB = [+m[1] / 255, +m[2] / 255, +m[3] / 255];
+    else if (h) { const v = parseInt(h[1], 16); paperRGB = [(v >> 16) / 255, ((v >> 8) & 255) / 255, (v & 255) / 255]; }
+  };
+  /** which path draws the cat (the GPU one only if it is there and has not failed) */
+  const setGpu = (on: boolean) => {
+    const was = gpu;
+    gpu = on && !!gg && gg.ok();
+    const d = gpu && !blit ? "block" : "none";
+    if (was === gpu && glC.style.display === d) return;
+    glC.style.display = d;
+    partsShown = true; // (the 2D sprite may still have the glyphs on it)
+    blitHas = false;
+    catC.style.display = "";
+    catPass.has = false; catPass.fresh = false;
+    maskKey = "";
+    flagsAt = -1e9;
+  };
+  /** the cat's two sprites (reactions over glyphs), put with the top left of the reactions' at (x, y) */
+  const placeCat = (x: number, y: number, glide = false) => {
+    if (xskip.includes("place")) return;
+    // at rest on whole device pixels (a canvas between two is resampled, and its glyphs soften);
+    // on the way anywhere, wherever it is: a step rounded to pixels is uneven from frame to frame
+    if (!glide || xskip.includes("round")) { x = Math.round(x * dpr) / dpr; y = Math.round(y * dpr) / dpr; }
+    else { x = Math.round(x * 64) / 64; y = Math.round(y * 64) / 64; }
+    catC.style.transform = `translate3d(${x}px,${y}px,0)`;
+    if (gpu && !blit) glC.style.transform = `translate3d(${x}px,${y + sprite.cat.head}px,0)`;
+  };
+  /** the panes a pass at `s` is behind (none for what is in the hand) */
+  const panesOver = (p: Pass, s: Snap, head: number) => {
+    const sw = p.cols * cw, sh = p.rows * ch;
+    return s.hand ? [] : world.blocks.filter(t => t.x1 > s.ox && t.x0 < s.ox + sw && t.y1 > s.oy - head && t.y0 < s.oy + sh);
+  };
+  /** the cat's picture (just rendered into its pass) to glyphs, on the GPU */
+  const gpuGlyphs = (p: Pass, s: Snap) => {
+    const g2 = gg!;
+    if (atlasDirty) { atlasDirty = false; g2.atlas(`${light ? 700 : 600} ${fs}px ${mono}`); }
+    const head = sprite.cat.head, C = p.cols, Rr = p.rows, sw = C * cw, sh = Rr * ch;
+    const hide = panesOver(p, s, head);
+    // what of the page is under each cell: only looked up again when the window or the page moved
+    const key = `${s.ox}|${s.oy}|${world.version}|${s.hand}`;
+    if (key !== maskKey) {
+      maskKey = key;
+      const m = g2.mask;
+      m.fill(0);
+      // (the cells whose middle is inside)
+      const mark = (x0: number, x1: number, y0: number, y1: number, bit: number) => {
+        const q0 = Math.max(0, Math.ceil((x0 - s.ox) / cw - 0.5)), q1 = Math.min(C - 1, Math.floor((x1 - s.ox) / cw - 0.5));
+        const r0 = Math.max(0, Math.ceil((y0 - s.oy) / ch - 0.5)), r1 = Math.min(Rr - 1, Math.floor((y1 - s.oy) / ch - 0.5));
+        for (let r = r0; r <= r1; r++) for (let q = q0, i = r * C + q0; q <= q1; q++, i++) m[i] |= bit;
+      };
+      for (const t of world.text) {
+        if (!(t.x1 > s.ox - cw && t.x0 < s.ox + sw + cw && t.y1 > s.oy && t.y0 < s.oy + sh)) continue;
+        if (!s.hand) mark(t.x0, t.x1, t.y0, t.y1, 1);
+        mark(t.x0 - cw, t.x1 + cw, t.y0, t.y1, 2);
+      }
+      for (const t of hide) {
+        mark(t.x0 - cw / 2, t.x1 + cw / 2, t.y0 - ch / 2, t.y1 + ch / 2, 4);
+        mark(t.x0 - cw, t.x1 + cw, t.y0 - ch / 2, t.y1 + ch / 2, 8);
+      }
+      g2.maskChanged();
+    }
+    const shx = s.shx, shy = s.shy, shr = s.shr, shk = s.shk;
+    let sa = shk <= 0.02 ? 0 : shk * (light ? 0.07 : 0.4);
+    if (sa && world.inText(shx, shy)) sa *= 0.25;
+    if (sa <= 0.01) sa = 0;
+    const OY = s.oy - head, hpx: number[] = [];
+    for (const t of hide) {
+      if (hpx.length >= MAX_HIDE * 4) break;
+      hpx.push(Math.floor(t.x0 - s.ox) - 1, Math.floor(t.y0 - OY) - 1 - head, Math.ceil(t.x1 - s.ox) + 1, Math.ceil(t.y1 - OY) + 1 - head);
+    }
+    g2.draw({
+      rt: p.rt, light, fade: s.fade, paper: paperRGB, hide: hpx,
+      furQ: Math.round((s.fx - s.ox) / cw), furR: Math.round((s.fy - s.oy) / ch), furLow: Math.round((L * 0.2) / ch),
+      shadow: { x: shx - s.ox, y: shy - s.oy, rx: shr, r: light ? 60 / 255 : 0, g: light ? 45 / 255 : 0, b: light ? 25 / 255 : 0, a: sa },
+    });
+    const now = performance.now();
+    // once (or a few times, until there is a cat in the picture to judge by): did glyphs come out?
+    if (gpuTests < 12 && now - gpuTestAt > 400) {
+      gpuTestAt = now;
+      const r = g2.selfTest(p.rt);
+      if (r === null) gpuTests++;
+      else if (r) gpuTests = 99;
+      else g2.fail();
+    }
+    if (!g2.ok()) { setGpu(false); return; }
+    if (blit) {
+      // the finished pixels, without making the page wait for the GPU: they are on the sprite a frame
+      // or two later, together with the pose they were drawn from (the sprite itself is carried
+      // along with the cat at every frame meanwhile, see placeNow)
+      p.pending = true;
+      const gen = p.gen;
+      g2.readPageAsync(blitBuf).then(() => {
+        p.pending = false;
+        if (gen !== p.gen || !alive || !gpu) return;
+        p.snap = s; p.has = true;
+        blitHas = true; blitNew = true;
+      }).catch(() => { p.pending = false; });
+    }
+    // which cells are cat (for picking it up) and how much of it is over words: read back now and
+    // then, never for drawing
+    if (!flagsPending && now - flagsAt > (prof.busy ? 250 : 1000)) {
+      flagsAt = now;
+      flagsPending = true;
+      const gen = p.gen, buf = flagsBuf;
+      g2.readFlags(buf).then(() => {
+        flagsPending = false;
+        if (gen !== p.gen || !alive || !gpu) return;
+        const n = C * Rr;
+        if (catMask.bits.length !== n) catMask.bits = new Uint8Array(n);
+        const bits = catMask.bits;
+        let cells = 0, dim = 0;
+        for (let i = 0; i < n; i++) {
+          const f = buf[i * 4 + 1];
+          bits[i] = (f >> 1) & 1;
+          if (f & 4) { cells++; if (f & 8) dim++; }
+        }
+        catMask.ox = s.ox; catMask.oy = s.oy; catMask.cols = C; catMask.rows = Rr; catMask.fx = s.fx; catMask.fy = s.fy;
+        prof.faded = cells ? dim / cells : 0;
+        prof.cells = cells;
+      }).catch(() => { flagsPending = false; });
+    }
+  };
+  /** the reactions (and nothing else) on the cat's 2D sprite, while the GPU draws the cat */
+  const gpuParts = () => {
+    const s = catPass.snap;
+    if (!s) return;
+    const head = sprite.cat.head, OX = s.ox, OY = s.oy - head;
+    if (blit) {
+      // the picture (as pixels) and the reactions over it, whenever either changed
+      if (!blitNew && !parts.length && !partsShown) return;
+      blitNew = false;
+      cctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      if (parts.length || partsShown) cctx.clearRect(0, 0, catC.width / dpr + 1, catC.height / dpr + 1);
+      if (blitHas && blitImg && !xskip.includes("blit")) cctx.putImageData(blitImg, 0, Math.round(head * dpr));
+      partsShown = parts.length > 0;
+    } else {
+      if (!parts.length && !partsShown) return;
+      cctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      cctx.clearRect(0, 0, catC.width / dpr + 1, catC.height / dpr + 1);
+      partsShown = parts.length > 0;
+      // (an empty canvas is still a layer for the compositor to carry: out of the way with it)
+      const d = partsShown ? "" : "none";
+      if (catC.style.display !== d) catC.style.display = d;
+    }
+    if (!partsShown) return;
+    drawParts(cctx, OX, OY, sprite.cat.w, sprite.cat.h + head);
+    for (const t of panesOver(catPass, s, head)) { const x = Math.floor(t.x0 - OX) - 1, y = Math.floor(t.y0 - OY) - 1; cctx.clearRect(x, y, Math.ceil(t.x1 - OX) + 1 - x, Math.ceil(t.y1 - OY) + 1 - y); }
+  };
   function sizePass(p: Pass, wpx: number, hpx: number) {
     p.cols = Math.ceil(wpx / cw);
     p.rows = Math.ceil(hpx / ch);
@@ -175,38 +371,6 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
   // the yarn: strands wound round six axes, a patch of the ball each. The pass does not carry a
   // picture of it but what the glyphs need: which way the strand under each cell runs on screen
   // (as a doubled angle, so that it averages) in red and green, and how brightly it is lit in blue
-  const yarnMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.75, metalness: 0 });
-  yarnMat.onBeforeCompile = sh => {
-    sh.vertexShader = sh.vertexShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vN0;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvN0 = normalize(position);");
-    sh.fragmentShader = sh.fragmentShader
-      .replace("#include <common>", "#include <common>\nvarying vec3 vN0;\nuniform mat4 modelViewMatrix;")
-      .replace(
-        "#include <dithering_fragment>",
-        `#include <dithering_fragment>
-  {
-    vec3 n = normalize(vN0);
-    vec3 C[6]; vec3 A[6];
-    C[0] = vec3(0.10, 0.75, 0.65); A[0] = vec3(0.35, 0.82, 0.45);
-    C[1] = vec3(-0.80, -0.20, 0.55); A[1] = vec3(-0.78, 0.18, 0.60);
-    C[2] = vec3(0.75, -0.35, 0.55); A[2] = vec3(0.52, -0.42, 0.74);
-    C[3] = vec3(-0.15, -0.70, -0.70); A[3] = vec3(0.60, 0.50, -0.62);
-    C[4] = vec3(0.80, 0.30, -0.52); A[4] = vec3(-0.20, 0.90, 0.38);
-    C[5] = vec3(-0.70, 0.45, -0.55); A[5] = vec3(0.30, -0.25, -0.92);
-    float best = -2.0; vec3 ax = A[0];
-    for (int i = 0; i < 6; i++) { float w = dot(n, normalize(C[i])); if (w > best) { best = w; ax = normalize(A[i]); } }
-    vec3 t = mat3(modelViewMatrix) * cross(ax, n);
-    float l = length(t.xy) / max(1e-4, length(t));
-    vec2 d = l > 1e-3 ? normalize(t.xy) : vec2(1.0, 0.0);
-    vec2 d2 = vec2(d.x * d.x - d.y * d.y, 2.0 * d.x * d.y) * l;
-    float lum = clamp(dot(gl_FragColor.rgb, vec3(0.3333)) * 0.9, 0.0, 1.0);
-    gl_FragColor = vec4(0.5 + 0.5 * d2.x, 0.5 + 0.5 * d2.y, lum, gl_FragColor.a);
-  }`,
-      );
-  };
-  const ballMesh = new THREE.Mesh(new THREE.SphereGeometry(1, 40, 28), yarnMat);
-  scene.add(ballMesh);
 
   // the treat jar: a glass cylinder (unit radius, height JH), a lid on a hinge, a few fish inside
   const JH = 2.5;
@@ -296,13 +460,23 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     faded: () => prof.faded,
   };
   const syncEnv = () => {
+    env.lazy = perfLevel() <= 1;
     env.W = W; env.H = H; env.scrollY = scrollY; env.scrollV = scrollV; env.L = L; env.time = time;
     pointer.x = pointer.sx;
     pointer.y = pointer.sy + scrollY;
   };
 
   /* ───────── the band: scenery and thread, in document space ───────── */
+  let bandOn = true;
   let bandTop = -1e9, bandH = 0, bandDirty = true, bandVersion = -1, threadDrawn = 0, threadN = 0, threadGrew = false;
+  /* The band is not one canvas but strips of it, a few dozen glyph rows each, cut on the rows of
+   * the lattice (a glyph never straddles two). A canvas that changes is handed to the compositor
+   * whole: one the size of the band, touched for a few new glyphs at the yarn's end, cost a missed
+   * refresh on a fast display every time (measured, Firefox at 165 Hz: one in three ticks while the
+   * yarn rolls); a strip is the size of the cat's sprite. Empty strips are not shown at all. */
+  type Strip = { c: HTMLCanvasElement; x: CanvasRenderingContext2D; r0: number; r1: number; top: number; ink: boolean };
+  const strips: Strip[] = [];
+  let fadeI = -1; // the strip the slow re-drawing of the fading thread has got to (-1: not under way)
   const placeBand = () => {
     const docH = world.docH || document.documentElement.scrollHeight;
     layer.style.height = docH + "px";
@@ -311,12 +485,33 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     const atEnds = (bandTop <= 0 && scrollY < H * 0.1) || (bandTop + bandH >= docH - 1 && scrollY + H > bandTop + bandH - H * 0.1);
     if (want === bandH && (inside || atEnds) && bandTop > -1e8) return false;
     bandH = want;
+    xn.resize++;
     bandTop = clamp(Math.round(scrollY - (want - H) / 2), 0, Math.max(0, docH - want));
-    band.width = Math.ceil(W * dpr);
-    band.height = Math.ceil(bandH * dpr);
-    band.style.width = W + "px";
-    band.style.height = bandH + "px";
-    band.style.transform = `translate3d(0,${bandTop}px,0)`;
+    const per = Math.max(8, Math.round(150 / ch));
+    const R0 = Math.floor(bandTop / ch), R1 = Math.ceil((bandTop + bandH) / ch), n = Math.max(1, Math.ceil((R1 - R0) / per));
+    while (strips.length < n) {
+      const c = document.createElement("canvas");
+      c.style.display = "none";
+      band.append(c);
+      strips.push({ c, x: c.getContext("2d")!, r0: 0, r1: 0, top: 0, ink: false });
+    }
+    while (strips.length > n) strips.pop()!.c.remove();
+    const wpx = Math.ceil(W * dpr);
+    strips.forEach((st, i) => {
+      st.r0 = R0 + i * per;
+      st.r1 = Math.min(R1, st.r0 + per);
+      st.top = Math.floor(st.r0 * ch * dpr) / dpr; // (on a device pixel)
+      const hpx = Math.ceil((st.r1 * ch - st.top) * dpr) + 1;
+      if (st.c.width !== wpx || st.c.height !== hpx) {
+        st.c.width = wpx;
+        st.c.height = hpx;
+        st.c.style.width = wpx / dpr + "px";
+        st.c.style.height = hpx / dpr + "px";
+        st.ink = false;
+      }
+      st.c.style.transform = `translate3d(0,${st.top}px,0)`;
+    });
+    fadeI = -1;
     return true;
   };
   const thread = () => {
@@ -341,58 +536,90 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     while (t.length && time - t[0].t > THREAD_LIFE) t.shift();
     if (t.length > 3000) t.splice(0, t.length - 3000);
   };
-  const drawBand = () => {
-    const c = bctx;
-    c.setTransform(dpr, 0, 0, dpr, 0, -bandTop * dpr);
-    c.clearRect(0, bandTop, W, bandH);
-    // nothing of the world is drawn: the page looks like the page (slabs only carry the cat)
-    drawThread(c, bandTop, bandTop + bandH, 1);
-    threadDrawn = time;
+  /** a strip's part of the thread: all of it (`from` 1, over a cleared strip) or its new end.
+   *  False if there was nothing to do. */
+  const drawStrip = (st: Strip, from: number) => {
+    const n = threadCells(st.r0, st.r1, from);
+    if (!n && (from > 1 || !st.ink)) return false;
+    const c = st.x;
+    c.setTransform(dpr, 0, 0, dpr, 0, -st.top * dpr);
+    if (from <= 1) c.clearRect(0, st.top - 1, W + 2, st.c.height / dpr + 2);
+    paintCells(c, from > 1);
+    st.ink = n > 0 || (from > 1 && st.ink);
+    const d = st.ink ? "" : "none";
+    if (st.c.style.display !== d) st.c.style.display = d;
+    return true;
   };
-  /** the thread, in glyphs on the page's glyph lattice: strokes that follow the way it runs, two
-   *  cells wide while fresh, thinning and fading as it ages; faint where it crosses words.
+  /** all of the thread, on every strip (the page changed under it) */
+  const drawBand = () => {
+    xn.band++;
+    for (const st of strips) drawStrip(st, 1);
+    threadN = thread().length;
+    threadDrawn = time;
+    fadeI = -1;
+  };
+  /** the new end of the thread, on the strip (or two) it is in */
+  const growBand = () => {
+    const t = thread(), from = Math.max(2, Math.min(threadN, t.length) - 1);
+    let y0 = 1e9, y1 = -1e9;
+    for (let i = Math.max(0, from - 1); i < t.length; i++) if (!Number.isNaN(t[i].y)) { y0 = Math.min(y0, t[i].y); y1 = Math.max(y1, t[i].y); }
+    const ra = Math.floor(y0 / ch) - 1, rb = Math.floor(y1 / ch) + 1;
+    for (const st of strips) if (st.r1 > ra && st.r0 <= rb) drawStrip(st, from);
+    threadN = t.length;
+  };
+  /** the thread, in glyphs on the page's glyph lattice: strokes that follow the way it runs, one
+   *  cell wide and no more, fading as it ages; faint where it crosses words.
    *  `from`: the first point to draw (a whole redraw starts at 1; while it only grows, the new end) */
   const cells = new Map<number, number>(); // lattice cell -> glyph code | age step << 8 | faint << 12
   const STEPS = 9;
-  const drawThread = (c: CanvasRenderingContext2D, y0: number, y1: number, from: number) => {
+  /** the thread's cells in rows r0 (inclusive) to r1, into `cells`; how many */
+  const threadCells = (r0: number, r1: number, from: number) => {
     const t = thread();
-    threadN = t.length;
-    if (t.length < 2) return;
     cells.clear();
+    if (t.length < 2) return 0;
     const mark = (x: number, y: number, g: number, step: number) => {
       const q = Math.floor(x / cw), r = Math.floor(y / ch);
-      if (q < 0 || q > 4000 || y < y0 || y > y1) return;
+      if (q < 0 || q > 4000 || r < r0 || r >= r1) return;
       // a run along the row sits high, middle or low in its cell, so a shallow slant steps down
       // by thirds of a row and not a whole row at a time
       if (g === 0) { const f = y / ch - r; g = f < 0.34 ? 4 : f > 0.66 ? 5 : 0; }
       cells.set(r * 4096 + q, g | (step << 8));
     };
+    // one cell for each step along it, never two side by side: a single strand, as thin as a
+    // glyph gets. Shallow runs go a column at a time (high, middle or low in the row), the rest a
+    // row at a time
+    let lr = -1e9, lq = -1e9;
     for (let i = Math.max(1, from); i < t.length; i++) {
       const a = t[i - 1], p = t[i];
-      if (Number.isNaN(a.x) || Number.isNaN(p.x)) continue;
-      if ((a.y < y0 && p.y < y0) || (a.y > y1 && p.y > y1)) continue;
+      if (Number.isNaN(a.x) || Number.isNaN(p.x)) { lr = lq = -1e9; continue; }
       const age = clamp((time - p.t) / THREAD_LIFE, 0, 1), step = Math.min(STEPS - 1, Math.floor(age * STEPS));
       const dx = p.x - a.x, dy = p.y - a.y, len = Math.hypot(dx, dy) || 1;
-      // the stroke for this run of it: along the row, up or down it, or on a slant
-      const flat = Math.abs(dy) * 2.4 < Math.abs(dx), steep = Math.abs(dx) * 2.4 < Math.abs(dy);
+      const sx = Math.abs(dx) / cw, sy = Math.abs(dy) / ch; // (in cells)
+      const flat = sy < sx * 0.75, steep = sx < sy * 0.45;
       const g = flat ? 0 : steep ? 1 : dx * dy < 0 ? 2 : 3;
       const n = Math.max(1, Math.ceil(len / (cw * 0.8)));
       for (let k = 0; k <= n; k++) {
         const x = a.x + (dx * k) / n, y = a.y + (dy * k) / n;
+        const q = Math.floor(x / cw), r = Math.floor(y / ch);
+        if (flat ? q === lq : r === lr) continue;
+        lq = q; lr = r;
         mark(x, y, g, step);
       }
     }
-    c.font = `500 ${fs}px ${mono}`;
+    return cells.size;
+  };
+  const paintCells = (c: CanvasRenderingContext2D, over: boolean) => {
+    c.font = `400 ${fs}px ${mono}`;
     c.textAlign = "center";
     c.textBaseline = "middle";
     for (const [key, v] of cells) {
       const q = key % 4096, r = (key - q) / 4096, g = v & 255, step = v >> 8;
       const X = (q + 0.5) * cw, Y = (r + 0.5) * ch;
-      if (from > 1) c.clearRect(X - cw / 2, Y - ch / 2, cw, ch); // growing: over what was there
+      if (over) c.clearRect(X - cw / 2, Y - ch / 2, cw, ch); // growing: over what was there
       const fresh = 1 - (step + 0.5) / STEPS;
-      const a = (light ? 0.95 : 0.9) * (0.18 + 0.82 * fresh) * (world.inText(X, Y) ? 0.3 : 1);
+      const a = (light ? 0.9 : 0.8) * (0.18 + 0.82 * fresh) * (world.inText(X, Y) ? 0.3 : 1);
       const ch1 = g === 0 ? "-" : g === 1 ? (step > 5 ? ":" : "|") : g === 2 ? "/" : g === 3 ? "\\" : g === 4 ? "\u00af" : "_";
-      const k = light ? 0.78 : 1.05;
+      const k = light ? 0.8 : 0.95;
       put(X, Y, ch1, col(YARN[0] * k, YARN[1] * k, YARN[2] * k, a));
     }
     flush(c);
@@ -416,7 +643,6 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     camera.updateProjectionMatrix();
     camera.updateMatrixWorld();
     anim.object.visible = withCat;
-    ballMesh.visible = false; // (the yarn is drawn by drawBall)
     jarMesh.visible = what === "jar";
     renderer.setRenderTarget(p.rt);
     renderer.clear();
@@ -428,14 +654,26 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
       muzzlePt.x = fxp + _m.x;
       muzzlePt.y = fyp + _m.z * Math.sin(passE) - _m.y * Math.cos(passE);
     }
-    const snap: Snap = { ox, oy, fade, fx: fxp, fy: fyp, hand: withCat && cat.held(), sx: 0, sy: 0 };
+    const snap: Snap = { ox, oy, fade, fx: fxp, fy: fyp, hand: withCat && cat.held(), sx: 0, sy: 0, shx: 0, shy: 0, shr: 1, shk: 0 };
     if (withCat) {
+      const g = cat.ground(), u = cat.under();
+      if (u) { snap.shx = u.x; snap.shy = u.y; snap.shr = L * (0.24 - 0.06 * cat.lifted()) * g.k; snap.shk = u.a * (0.9 - 0.45 * cat.lifted()); }
+      else if (!cat.held()) { snap.shx = g.x; snap.shy = g.y; snap.shr = L * 0.24 * g.k; snap.shk = cat.air ? 0.5 : 0.9; }
       // where the scruff is in this picture: held, that point of the sprite is kept under the hand
       anim.scruff(_m);
       snap.sx = fxp + _m.x;
       snap.sy = fyp + _m.z * Math.sin(passE) - _m.y * Math.cos(passE);
     }
+    if (withCat && gpu) {
+      // glyphs straight from the picture, on the GPU: nothing to wait for (but for the pixels
+      // themselves where they go on the 2D sprite: the pose is theirs once they are in)
+      if (!blit) { p.snap = snap; p.has = true; }
+      p.fresh = false;
+      gpuGlyphs(p, snap);
+      return;
+    }
     const done = () => {
+      if (p === catPass && gpu) { p.pending = false; return; } // (a late answer from before the GPU took over)
       const t = p.buf; p.buf = p.back; p.back = t;
       p.snap = snap; p.has = true; p.pending = false; p.fresh = true;
     };
@@ -472,7 +710,6 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     const glassy = p === jarPass;
     const furry = p === catPass;
     const inHand = p === catPass && s.hand;
-    const yarny = p === ballPass;
     const mask = p === catPass ? catMask : null;
     let cells = 0, dim = 0;
     if (mask) {
@@ -480,6 +717,9 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
       else mask.bits.fill(0);
       mask.ox = s.ox; mask.oy = s.oy; mask.cols = p.cols; mask.rows = p.rows; mask.fx = s.fx; mask.fy = s.fy;
     }
+    // (is that cell well inside the picture's silhouette? by the middle of it)
+    const solid = (q: number, r: number) => b[((RH - 1 - (r * 3 + 1)) * RW + q * 2) * 4 + 3] > 150 && b[((RH - 1 - (r * 3 + 1)) * RW + q * 2 + 1) * 4 + 3] > 150;
+    const furQ = Math.round((s.fx - s.ox) / cw), furR = Math.round((s.fy - s.oy) / ch), furLow = Math.round((L * 0.2) / ch);
     for (let r = 0; r < p.rows; r++) {
       const docY = s.oy + (r + 0.5) * ch;
       const rowT = text.filter(t => docY >= t.y0 && docY <= t.y1);
@@ -492,11 +732,28 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
             const a = b[k + 3] / 255;
             if (!a) continue;
             A += a;
-            if (yarny) { R += LIN[b[k]] * a; G += LIN[b[k + 1]] * a; B += LIN[b[k + 2]] * a; }
-            else { R += b[k]; G += b[k + 1]; B += b[k + 2]; }
+            R += b[k]; G += b[k + 1]; B += b[k + 2];
             mx += (i - 0.5) * a; my += (j - 1) * a;
           }
-        if (A < 0.35) continue;
+        if (A < 0.35) {
+          // just outside the coat: a loose hair here and there, so the outline is fur and not a cut.
+          // Which cells have one goes by where the cell is on the CAT (not on the page: it must
+          // travel with the cat, and stay put while the cat does)
+          if (!furry || A > 0) continue;
+          const up = r > 0 && solid(q, r - 1), dn = r < p.rows - 1 && solid(q, r + 1), lf = q > 0 && solid(q - 1, r), rt = q < p.cols - 1 && solid(q + 1, r);
+          if (!up && !dn && !lf && !rt) continue;
+          const hq = q - furQ, hr = r - furR, h = Math.imul(hq * 73856093 ^ hr * 19349663, 2654435761) >>> 8;
+          const low = hr > -furLow; // (belly, legs and tail are shaggier than the back)
+          if (h % 100 >= (low ? FUR_LOW : FUR_TOP)) continue;
+          const fx2 = s.ox + (q + 0.5) * cw;
+          let clear = true;
+          for (const t of rowT) if (fx2 >= t.x0 - cw && fx2 <= t.x1 + cw) { clear = false; break; }
+          if (clear) for (const t of rowH) if (fx2 >= t.x0 - cw && fx2 <= t.x1 + cw) { clear = false; break; }
+          if (!clear) continue;
+          const g2 = dn ? (h & 256 ? "'" : "`") : up ? (h & 256 ? "," : ".") : h & 256 ? ":" : h & 512 ? "'" : ".";
+          put(fx2 - OX, docY - OY, g2, light ? col(88, 86, 90, 0.7 * s.fade) : col(188, 190, 198, 0.72 * s.fade));
+          continue;
+        }
         const docX = s.ox + (q + 0.5) * cw;
         let over = 1;
         // over words the cat is only passing, faintly (in the hand it's in front of everything)
@@ -513,31 +770,6 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
           else backs.push(bx, by, cw);
         }
         if (mask && over === 1 && n > 0.3) mask.bits[r * p.cols + q] = 1;
-        if (yarny) {
-          // wound yarn: the glyph follows the strand under the cell, the red carries the light
-          const dx2 = (R / A) * 2 - 1, dy2 = (G / A) * 2 - 1, sh = clamp(B / A, 0, 1);
-          const coh = Math.hypot(dx2, dy2), ang = 0.5 * Math.atan2(dy2, dx2); // -pi/2..pi/2, 0 = along the row, + = rising to the right
-          const lit = light ? 0.4 + 0.55 * sh : 0.62 + 0.9 * sh, hi = light ? 0 : 70 * sh * sh;
-          const a2 = over * s.fade * (n > 0.8 ? 1 : 0.55 + 0.45 * n);
-          const X = docX - OX, Y = docY - OY;
-          let g: string;
-          if (n <= 0.8) {
-            // the rim: round brackets and strokes by where the cell's covered part lies
-            const ax = mx / A, ay = my / A;
-            if (n < 0.3) g = ay > 0.25 ? "," : ay < -0.25 ? "'" : ".";
-            else if (Math.abs(ay) * ch > Math.abs(ax) * cw * 2.2) g = n > 0.55 ? "-" : ay > 0 ? "_" : "`";
-            else g = ax < 0 ? ")" : "(";
-          } else if (coh < 0.3) g = sh > 0.5 ? "@" : "%"; // strands crossing (or running at us): a knot of them
-          else {
-            const t = Math.abs(ang);
-            if (t < 0.36) g = sh > 0.55 ? "=" : (q + r) % 2 ? "~" : "-";
-            else if (t > 1.2) g = docX < s.fx ? "(" : ")";
-            else g = ang > 0 ? "/" : "\\";
-            if (sh < 0.16 && (q + r) % 3 === 0) g = "#"; // deep in the shade the winding closes up
-          }
-          put(X, Y, g, col(YARN[0] * lit + hi, YARN[1] * lit + hi, YARN[2] * lit + hi * 0.8, a2));
-          continue;
-        }
         R = (R / A) * gain; G = (G / A) * gain; B = (B / A) * gain;
         const lum = (0.299 * R + 0.587 * G + 0.114 * B) / 255;
         let tone = -1;
@@ -549,6 +781,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
           R = R * sc * 0.6 + top * 0.4; G = G * sc * 0.6 + top * 0.385; B = B * sc * 0.6 + top * 0.37;
           tone = l2;
         }
+        if (furry && light) { const k = Math.min(1, INK_MAX / Math.max(R, G, B, 1)); R *= k; G *= k; B *= k; } // (white fur on paper: grey ink)
         const m = (R + G + B) / 3;
         const r2 = m + (R - m) * 1.2, g2 = m + (G - m) * 1.2, b2 = m + (B - m) * 1.2;
         const a = over * s.fade;
@@ -556,7 +789,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
         let glyph: string;
         if (n > 0.8) {
           // on dark, light is ink; on paper, shade is ink (dense glyphs where the fur is dark)
-          const v = light ? clamp(0.45 + (0.5 - lum) * 1.3, 0.35, 1) : tone >= 0 ? 0.36 + 0.64 * tone : clamp((lum - 0.05) / 0.5, 0, 1);
+          const v = light ? clamp(0.45 + (0.5 - lum) * 1.3, furry ? INK_MIN_V : 0.35, 1) : tone >= 0 ? 0.36 + 0.64 * tone : clamp((lum - 0.05) / 0.5, 0, 1);
           glyph = RAMP[clamp(Math.round(v * (RAMP.length - 1)), 2, RAMP.length - 1)];
           put(X, Y, glyph, col(r2, g2, b2, a));
         } else {
@@ -570,7 +803,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
         }
       }
     }
-    if (furry) prof.faded = cells ? dim / cells : 0; // how much of the cat is over the words (dev checks)
+    if (furry) { prof.faded = cells ? dim / cells : 0; prof.cells = cells; } // how much of the cat is over the words, and how much of it was drawn (dev checks)
     if (backs.length) {
       c.fillStyle = paper;
       c.globalAlpha = 0.86 * s.fade;
@@ -587,8 +820,6 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
   };
 
   /** bytes of an sRGB render target back to the linear values the shader wrote */
-  const LIN = new Float32Array(256);
-  for (let i = 0; i < 256; i++) { const v = i / 255; LIN[i] = v <= 0.04045 ? v / 12.92 : Math.pow((v + 0.055) / 1.055, 2.4); }
 
   /** the cat's last drawn silhouette, cell by cell, for picking it up (document coords) */
   const catMask = { ox: 0, oy: 0, cols: 0, rows: 0, fx: 0, fy: 0, bits: new Uint8Array(0) };
@@ -679,7 +910,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
   };
 
   /* ───────── the jar: where it may come in, and when ───────── */
-  let nextJar = rand(70, 150), calmFor = 0, lastPath = "";
+  let nextJar = rand(70, 150), calmFor = 0, lastPath = "", lastActivity = "";
   /** a spot near the cat's part of the page with a clear run in from the side */
   const jarSpot = () => {
     const cp = cat.pt();
@@ -745,14 +976,97 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
   /* ───────── frame ───────── */
   // headless test browsers render in software, where async readback lags: let tests opt out
   const sync = import.meta.env.DEV && localStorage.getItem("cat-sync") === "1";
-  const prof = { sim: 0, gl: 0, glyph: 0, band: 0, frames: 0, worst: 0, faded: 0 };
+  const prof = {
+    sim: 0, gl: 0, glyph: 0, band: 0, frames: 0, worst: 0, faded: 0, cells: 0,
+    // for measuring and comparing the two paths on a production build (?catprof)
+    act: "", busy: false, freeze: false, ticks: 0, skip: (v: string) => { xskip = v; }, n: xn, gpu: () => gpu, blit: () => gpu && blit, setGpu: (on: boolean) => setGpu(on),
+    force: (name: string, arg = 0) => { cat.force(name, arg); wake(); }, at: () => cat.pt(),
+    snap: () => catPass.snap, disp: () => dispMs, ground: () => cat.ground(), held: () => cat.held(), ballAt: () => ball.pts(world).c,
+  };
   let raf = 0, last = 0, frameN = 0, lastRender = -1, lastJarRender = -1, jarSig = "";
   const near = (y0: number, y1: number) => y1 > scrollY - H * 0.3 && y0 < scrollY + H * 1.3;
   const restful = new Set(["sit", "look", "sitwrap", "sleep", "loaf", "idle", "groom", "lookup", "knead"]);
+  // frame budget: full rate only while something is really moving. A cat that sits, grooms or sleeps
+  // is drawn a few times a second, and a sleeping one with nobody at the page twice a second.
+  let lastTick = 0, dispMs = 1000 / 60, prevRaf = 0, frameSkip = 0;
+  /** a sprite's origin: on the glyph lattice (so a still cat's glyphs stay put), then on a whole
+   *  device pixel (so the canvas is not resampled where a css px is not a whole number of them) */
+  /* Where the cat is SHOWN. The world ticks at most 60 times a second (fewer on a struggling
+   * machine), the display may refresh 165 times: between ticks the sprite is carried, rigidly (picture
+   * and shadow as one image), from where the cat was shown to where the last tick put it, a whole
+   * device pixel at a time. Only the pose changes at the tick rate. */
+  const shown = { x0: 0, y0: 0, x1: 0, y1: 0, at: 0, ms: 16, ok: false };
+  const shownAt = (now: number) => {
+    const u = clamp((now - shown.at) / shown.ms, 0, 1);
+    return { x: shown.x0 + (shown.x1 - shown.x0) * u, y: shown.y0 + (shown.y1 - shown.y0) * u };
+  };
+  const aimShown = (now: number, x: number, y: number, ms: number, cut: boolean) => {
+    const p = shown.ok && !cut && Math.hypot(x - shown.x1, y - shown.y1) < 90 ? shownAt(now) : { x, y };
+    shown.x0 = p.x; shown.y0 = p.y; shown.x1 = x; shown.y1 = y; shown.at = now; shown.ms = clamp(ms, 6, 70); shown.ok = true;
+  };
+  /** the sprite, where the picture it holds belongs now (not for a cat in the hand: slideHeld) */
+  const placeNow = (now: number) => {
+    const s = catPass.snap;
+    if (!s || cat.drag || !shown.ok) return;
+    const p = shownAt(now);
+    placeCat(s.ox + p.x - s.fx, s.oy - sprite.cat.head + p.y - s.fy, now - shown.at < shown.ms + 40 && (shown.x0 !== shown.x1 || shown.y0 !== shown.y1));
+  };
+  let movedAt = { x: 0, y: 0 }, tickAt = 0;
+  const snapX = (v: number) => Math.round(Math.round(v / cw) * cw * dpr) / dpr;
+  const snapY = (v: number) => Math.round(Math.round(v / ch) * ch * dpr) / dpr;
+  const sleepy = new Set(["sleep", "loaf", "knead"]);
+  // Below the full rate the next frame is not asked of the browser at every refresh (each one is a
+  // main-thread frame of its own, cat or no cat) but when it is due; anything the reader does
+  // (lib/idle) or the page asks of the cat ends the wait at once.
+  let napT = 0, offWake: (() => void) | null = null;
+  const wake = () => {
+    if (!napT) return;
+    clearTimeout(napT);
+    napT = 0;
+    offWake?.();
+    offWake = null;
+    if (alive) raf = requestAnimationFrame(frame);
+  };
+  const nap = (ms: number) => {
+    napT = window.setTimeout(wake, Math.max(1, ms));
+    offWake = onWake(wake);
+  };
+  cleanup.push(() => { clearTimeout(napT); offWake?.(); });
   const frame = (now: number) => {
-    raf = requestAnimationFrame(frame);
-    if (document.hidden) { last = now; return; }
-    const dt = Math.min(0.05, last ? (now - last) / 1000 : 1 / 60);
+    if (document.hidden) { raf = requestAnimationFrame(frame); last = now; return; }
+    const busy = dragId >= 0 || ballDrag >= 0 || ball.held || ball.speed > 0.02 || !ball.onSurface || jar.state !== "away" || treat.state !== "none"
+      || parts.length > 0 || cat.air || cat.held() || !restful.has(cat.act) || Math.abs(scrollY - lastScroll) > 0.5;
+    const idle = idleSeconds();
+    // (a struggling machine, lib/perf level 1: half the rate while busy)
+    const fps = busy ? (idle > 60 ? 24 : perfLevel() <= 1 ? 30 : 60) : idle > 20 || sleepy.has(cat.act) ? 2 : 6;
+    prof.busy = !!busy;
+    prof.act = cat.act;
+    // Pacing. While anything moves the cat runs on the browser's frames, at most `fps` times a
+    // second, by COUNTING frames: every k-th one, k from the display's own interval (165 Hz: every
+    // third, 55 a second; 120: every second; 60: every one), so the cadence is even on any display
+    // and a fast display does not mean more work. At rest (2-6 a second) it is a timer, then a frame.
+    const dRaf = now - prevRaf;
+    prevRaf = now;
+    if (dRaf > 1 && dRaf < 60) dispMs += (dRaf - dispMs) * (dRaf < dispMs ? 0.3 : 0.03); // (dropped frames barely count)
+    if (busy) {
+      raf = requestAnimationFrame(frame);
+      const k = Math.max(1, Math.ceil(1000 / fps / dispMs - 0.3));
+      // (and never later than it is due: a display that is itself dropping frames is not a fast one)
+      if (++frameSkip < k && now - lastTick < 1000 / fps - 1) {
+        // not a tick, but a frame of the display: the cat's picture is carried along
+        if (gpu && blit && blitNew) gpuParts();
+        placeNow(now);
+        return;
+      }
+      frameSkip = 0;
+    } else {
+      if (now - lastTick < 1000 / fps - 4) { nap(lastTick + 1000 / fps - 4 - now); return; }
+      nap(1000 / fps - 4);
+    }
+    lastTick = now;
+    prof.ticks++;
+    // throttled ticks may step further, so a resting cat's timers still run near real time
+    const dt = Math.min(fps < 60 ? 0.15 : 0.05, last ? (now - last) / 1000 : 1 / 60);
     last = now;
     time += dt;
     frameN++;
@@ -766,6 +1080,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     syncEnv();
     const path = getPath();
     if (path !== lastPath) { lastPath = path; jar.state = "away"; treat.state = "none"; }
+    if (!prof.freeze) {
     if (dragId >= 0) cat.dragTo(pointer.sx, pointer.sy + scrollY); // the hand, even while the page scrolls
     if (ball.held) ball.hold(world, pointer.x, pointer.y, L);
     ball.step(dt, env);
@@ -786,6 +1101,10 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     }
     // the jar of treats, now and then: only on a reader who's settled (and never straight away)
     calmFor = Math.abs(scrollV) < 60 ? calmFor + dt : 0;
+    if (cat.activity !== lastActivity) {
+      if (cat.activity === "pet") tally("cat", "pet", "cat_interact");
+      lastActivity = cat.activity;
+    }
     if (jar.state === "away" && time > nextJar) {
       const quietCat = !cat.held() && !cat.air && cat.act !== "sleep" && cat.act !== "loaf" && cat.activity !== "yarn" && cat.activity !== "cursor" && cat.activity !== "follow";
       if (calmFor > 2.5 && time - pointer.lastMove < 20 && quietCat && near(cat.pt().y, cat.pt().y) && sendJar()) nextJar = time + rand(200, 380);
@@ -797,17 +1116,27 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     treat.step(dt, env, pointer, muzzlePt);
     if (treat.state !== "held" && treatHand) { treatHand = false; root.classList.remove("yarn-dragging"); }
     stepParts(dt);
+    }
     const t1 = performance.now();
     prof.sim += t1 - t0;
     // the thread fades slowly: a redraw a second is plenty, more while it grows
     // the thread fades slowly: the whole of it is redrawn once a second or so; while it only grows,
     // just the new end is added
-    if (bandDirty && time - threadDrawn > 0.12) { drawBand(); bandDirty = false; threadGrew = false; }
-    else if (time - threadDrawn > 1.2 && (thread().length || threadN)) { drawBand(); threadGrew = false; }
-    else if (threadGrew) {
-      threadGrew = false;
-      bctx.setTransform(dpr, 0, 0, dpr, 0, -bandTop * dpr);
-      drawThread(bctx, bandTop, bandTop + bandH, Math.max(2, Math.min(threadN, thread().length) - 1));
+    // (and once all of it has faded as far as it goes, there is nothing to redraw; with no thread
+    // on this page the band, a canvas bigger than the window, is not shown at all)
+    const thr = thread(), thrOn = thr.length > 1;
+    if (thrOn !== bandOn) { bandOn = thrOn; band.style.display = thrOn ? "" : "none"; }
+    const fading = thrOn && time - thr[thr.length - 1].t < THREAD_LIFE + 3;
+    if (xskip.includes("band")) { /* nothing */ }
+    else if (bandDirty && time - threadDrawn > 0.12) { drawBand(); bandDirty = false; threadGrew = false; }
+    else {
+      // (the fading: a strip a tick, the round of them every second or so; never two strips in a tick)
+      if (fadeI < 0 && time - threadDrawn > 1.2 && (fading || thr.length !== threadN)) { fadeI = 0; threadDrawn = time; }
+      if (threadGrew) { threadGrew = false; xn.grow++; growBand(); }
+      else if (fadeI >= 0) {
+        while (fadeI < strips.length && !drawStrip(strips[fadeI++], 1)) { /* an empty one: the next */ }
+        if (fadeI >= strips.length) fadeI = -1;
+      }
     }
     const t2 = performance.now();
     prof.band += t2 - t1;
@@ -815,8 +1144,11 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
 
     // the cat: skip work when it's far off screen; idle poses at 20 fps
     const cp = cat.pt();
-    const quiet = restful.has(cat.act) && !cat.air && !parts.length && time - lastRender < 0.05;
-    if (near(cp.y - L, cp.y + L * 0.3) && !quiet) {
+    const moving = cat.held() || Math.hypot(cp.x - movedAt.x, cp.y - movedAt.y) > 0.05;
+    aimShown(now, cp.x, cp.y, now - tickAt, !!cat.drag);
+    movedAt = { x: cp.x, y: cp.y };
+    tickAt = now;
+    if (near(cp.y - L, cp.y + L * 0.3)) {
       const k = cp.k;
       anim.object.position.set(0, 0, 0);
       anim.object.rotation.set(0, -cat.th, 0);
@@ -824,20 +1156,23 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
       // the window, snapped to the glyph lattice so a still cat's glyphs stay put
       const sw = catPass.cols * cw, shh = catPass.rows * ch;
       const up = 0.8;
-      const ox = Math.round((cp.x - sw / 2) / cw) * cw, oy = Math.round((cp.y - shh * (up + (0.56 - up) * cat.lifted())) / ch) * ch;
+      // (the window: on the glyph lattice for a cat at rest, so its glyphs stay put; with the cat
+      // while it moves, so the glyphs travel with it and do not swim over its body)
+      const ox = moving ? cp.x - sw / 2 : snapX(cp.x - sw / 2), oyRaw = cp.y - shh * (up + (0.56 - up) * cat.lifted()), oy = moving ? oyRaw : snapY(oyRaw);
       const fade = cat.held() ? 1 : 0.94;
-      renderPass(catPass, cp.x, cp.y, ox, oy, fade, "cat", sync);
+      if (!xskip.includes("render")) renderPass(catPass, cp.x, cp.y, ox, oy, fade, "cat", sync);
       lastRender = time;
     }
     const bp = ball.pts(world);
-    if (near(bp.c.y - L, bp.c.y + L)) {
+    if (ball.away) { if (ballSig !== "away") { ballSig = "away"; lctx.setTransform(1, 0, 0, 1, 0, 0); lctx.clearRect(0, 0, ballC.width, ballC.height); } }
+    else if (near(bp.c.y - L, bp.c.y + L)) {
       const k = bp.c.k;
       // the ball is drawn straight onto its sprite, cell by cell (no render pass, nothing read back);
       // only when it has moved or turned, so at rest it does not shimmer
       const sw = ballPass.cols * cw, shh = ballPass.rows * ch;
-      const ox = Math.round((bp.foot.x - sw / 2) / cw) * cw, oy = Math.round((bp.foot.y - shh * 0.75) / ch) * ch;
+      const ox = snapX(bp.foot.x - sw / 2), oy = snapY(bp.foot.y - shh * 0.75);
       const sig = `${ox}|${oy}|${k.toFixed(3)}|${ball.q.x.toFixed(3)}|${ball.q.y.toFixed(3)}|${ball.q.z.toFixed(3)}|${ball.q.w.toFixed(3)}|${light}|${ball.held}|${ball.onSurface}|${world.version}`;
-      if (sig !== ballSig) { ballSig = sig; drawBall(bp, ox, oy); }
+      if (sig !== ballSig) { ballSig = sig; xn.ball++; drawBall(bp, ox, oy); }
     }
     let jf: { x: number; y: number; k: number } | null = null;
     if (jar.state !== "away") {
@@ -854,22 +1189,21 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
         hinge.position.y = JH + 0.06 + Math.max(0, jar.lid) * 0.3;
         fishes.forEach((f, i) => (f.visible = i < jar.left * 2));
         const sw = jarPass.cols * cw, shh = jarPass.rows * ch;
-        const ox = Math.round((jf.x - sw / 2) / cw) * cw, oy = Math.round((jf.y - shh * 0.86) / ch) * ch;
+        const ox = snapX(jf.x - sw / 2), oy = snapY(jf.y - shh * 0.86);
         renderPass(jarPass, jf.x, jf.y, ox, oy, 0.95 * jar.alpha, "jar", sync);
       }
     }
     const t3 = performance.now();
     prof.gl += t3 - t2;
-    if (catPass.has && (catPass.fresh || parts.length)) {
+    if (gpu) gpuParts();
+    else if (catPass.has && (catPass.fresh || parts.length)) {
       catPass.fresh = false;
       const s = catPass.snap!;
       toGlyphs(catPass, cctx, catC, sprite.cat.head, () => {
         const OX = s.ox, OY = s.oy - sprite.cat.head;
-        const g = cat.ground();
+        // (the shadow of the pose in the picture, not of where the cat has got to since)
         cctx.globalCompositeOperation = "destination-over";
-        const u = cat.under();
-        if (u) shadow(cctx, OX, OY, u.x, u.y, L * (0.24 - 0.06 * cat.lifted()) * g.k, u.a * (0.9 - 0.45 * cat.lifted()));
-        else if (!cat.held()) shadow(cctx, OX, OY, g.x, g.y, L * 0.24 * g.k, cat.air ? 0.5 : 0.9);
+        shadow(cctx, OX, OY, s.shx, s.shy, s.shr, s.shk);
         cctx.globalCompositeOperation = "source-over";
         drawParts(cctx, OX, OY, sprite.cat.w, sprite.cat.h + sprite.cat.head);
       });
@@ -895,26 +1229,26 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     // held or falling, the glyphs drawn may be a frame or two old: slide the sprite with the hand
     // in the hand it's in front of everything; back in its world once it lands
     const zc = cat.held() ? "17" : "15";
-    if (catC.style.zIndex !== zc) catC.style.zIndex = zc;
-    if (catPass.snap && cat.held()) {
-      const s = catPass.snap, c2 = cat.pt();
-      if (cat.drag && !(import.meta.env.DEV && (window as unknown as Record<string, unknown>).__catOldSlide)) slideHeld(cat.drag.x, cat.drag.y);
-      else catC.style.transform = `translate3d(${s.ox + c2.x - s.fx}px,${s.oy - sprite.cat.head + c2.y - s.fy}px,0)`;
-    }
+    if (catC.style.zIndex !== zc) { catC.style.zIndex = zc; glC.style.zIndex = zc; }
+    if (catPass.snap && cat.drag) slideHeld(cat.drag.x, cat.drag.y);
+    else placeNow(now);
     const t4 = performance.now();
     prof.glyph += t4 - t3;
     prof.frames++;
     if (t4 - t0 > prof.worst) prof.worst = t4 - t0;
+    // (our own script only: the time inside the GL calls is mostly the driver and the GPU being
+    // waited for, which says nothing about how much this machine can afford)
+    reportFrame(t4 - t0 - Math.max(0, t3 - t2 - 2), "cat");
     // the yarn got lost off screen while the cat wants to play: a fresh toss
     if (ball.lost > 6 && Math.abs(cp.y - (scrollY + H / 2)) < H) { ball.toss(env, rand(0.2, 0.8) * W); }
   };
   let ballSig = "";
-  /* the yarn: a ball wound of strands. Seven bands of yarn, each round a great circle of the ball
-   * and each a few strands wide, lie over one another; every glyph cell inside the ball's disc is
+  /* the yarn: a ball wound of strands. Five wraps of yarn, each round a great circle of the ball
+   * and each three strands wide, lie over one another; every glyph cell inside the ball's disc is
    * traced back to the point of the sphere it shows, turned into the ball's own frame, and takes the
    * topmost band passing there: its glyph is the stroke that runs the way that strand runs on the
    * screen, its red one of three by how the surface faces the light. Between bands the page shows. */
-  const BANDS = [[1, 0.1, 0.05], [0.05, 1, 0.2], [0.15, -0.1, 1], [0.7, 0.72, -0.1], [0.62, -0.5, 0.6], [-0.5, 0.35, 0.8], [0.3, 0.75, -0.6]].map(v => new THREE.Vector3(v[0], v[1], v[2]).normalize());
+  const BANDS = [[0.2, 0.5, 0.84], [0.85, 0.5, 0.1], [-0.55, 0.8, 0.25], [0.6, -0.35, 0.72], [0.05, 0.95, -0.3]].map(v => new THREE.Vector3(v[0], v[1], v[2]).normalize());
   const _p = new THREE.Vector3(), _t = new THREE.Vector3(), _qi = new THREE.Quaternion();
   const drawBall = (bp: { foot: { x: number; y: number; k: number }; c: { x: number; y: number } }, ox: number, oy: number) => {
     const c = lctx, head = sprite.ball.head, OX = ox, OY = oy - head;
@@ -927,42 +1261,55 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     const hide = ball.held ? [] : world.blocks.filter(t => t.x1 > cx - R * 1.4 && t.x0 < cx + R * 1.4 && t.y1 > cy - R * 1.4 && t.y0 < cy + R * 1.4);
     const hidden = (X: number, Y: number) => { for (const t of hide) if (X >= t.x0 - cw / 2 && X <= t.x1 + cw / 2 && Y >= t.y0 - ch / 2 && Y <= t.y1 + ch / 2) return true; return false; };
     _qi.copy(ball.q).invert();
-    const W = 0.24, tone = light ? [[0.98, 1.5, 1.4], [0.82, 0.6, 0.6], [0.6, 0.3, 0.32]] : [[1.2, 3.6, 3.1], [1.14, 1.6, 1.55], [0.95, 1, 1.05]];
-    const q0 = Math.floor((cx - R * 1.25 - ox) / cw), q1 = Math.ceil((cx + R * 1.25 - ox) / cw), r0 = Math.floor((cy - R * 1.25 - oy) / ch), r1 = Math.ceil((cy + R * 1.25 - oy) / ch);
+    // a wrap is three strands side by side with a dark gap between them; five wraps cross over a
+    // darker core of older windings. Each strand keeps one of three reds, stepped once by the light
+    const PITCH = 0.2, HALF = 1.5 * PITCH;
+    const reds = light ? [[0.8, 0.55, 0.6], [0.62, 0.3, 0.36], [0.95, 1.2, 1.2]] : [[1.2, 1.7, 1.6], [1.0, 1.0, 1.1], [1.2, 3.6, 3.2]];
+    const core = light ? [0.52, 0.3, 0.34] : [0.56, 0.6, 0.66];
+    const q0 = Math.floor((cx - R * 1.3 - ox) / cw), q1 = Math.ceil((cx + R * 1.3 - ox) / cw), r0 = Math.floor((cy - R * 1.3 - oy) / ch), r1 = Math.ceil((cy + R * 1.3 - oy) / ch);
     const qc = Math.round(cx / cw), rc = Math.round(cy / ch);
     for (let r = r0; r <= r1; r++) for (let q = q0; q <= q1; q++) {
       const X = ox + (q + 0.5) * cw, Y = oy + (r + 0.5) * ch;
       if (hidden(X, Y)) continue;
       const dx = (X - cx) / R, dy = (Y - cy) / R, d2 = dx * dx + dy * dy;
       const fadeT = world.inText(X, Y) ? 0.25 : 1;
+      const h = Math.imul((q - qc) * 73856093 ^ (r - rc) * 19349663, 2654435761) >>> 0;
       if (d2 > 1) {
-        // a stray fibre or two just off the edge (the same ones while it lies still)
-        if (d2 < 1.3) { const h = Math.imul((q - qc) * 73856093 ^ (r - rc) * 19349663, 2654435761) >>> 0; if (h % 100 < 7) put(X - OX, Y - OY, h & 1024 ? "," : "'", col(YARN[0] * tone[1][0], YARN[1] * tone[1][1], YARN[2] * tone[1][2], 0.7 * fadeT)); }
+        // stray fibres just off the edge (the same ones while it lies still)
+        if (d2 < 1.45 && h % 100 < (d2 < 1.2 ? 16 : 6)) {
+          const g = Math.abs(dy) > Math.abs(dx) * 1.2 ? (dy < 0 ? (h & 1024 ? "'" : "`") : ",") : dx * dy < 0 ? (h & 1024 ? "/" : "'") : h & 1024 ? "\\" : ",";
+          put(X - OX, Y - OY, g, col(YARN[0] * reds[0][0], YARN[1] * reds[0][1], YARN[2] * reds[0][2], 0.6 * fadeT));
+        }
         continue;
       }
       // the point of the sphere under this cell: across, up the screen, and towards the eye
       const vz = Math.sqrt(1 - d2), vy = -dy;
       _p.set(dx, vy * cE + vz * sE, -vy * sE + vz * cE).applyQuaternion(_qi);
-      let best = -1, bs = 0;
+      let best = -1, bs = 0, edge = false;
       for (let i = 0; i < BANDS.length; i++) {
-        const s = _p.dot(BANDS[i]) / W;
-        if (s <= -1 || s >= 1) continue;
-        const u = s + 1, f = u - Math.floor(u);
-        if (f < 0.13) continue; // (the gap between two strands of a band)
+        const s = _p.dot(BANDS[i]);
+        if (s <= -HALF - 0.07 || s >= HALF + 0.07) continue;
+        if (s <= -HALF || s >= HALF) { edge = true; break; } // (the shade a wrap casts beside itself)
+        const u = (s + HALF) / PITCH, f = u - Math.floor(u);
+        if (f < 0.3) { edge = true; break; } // (the gap between two strands of a wrap)
         best = i; bs = Math.floor(u);
         break;
       }
-      // (under them all, the windings beneath: dimmer, and all one way)
+      // (between strands and beside a wrap, the dark of the windings beneath shows: no stroke, a speck)
+      if (edge) { if (h % 4) put(X - OX, Y - OY, h & 512 ? ":" : ".", col(YARN[0] * core[0], YARN[1] * core[1], YARN[2] * core[2], fadeT)); continue; }
+      // (under them all, the windings beneath: dark, and all one way)
       const under = best < 0;
-      if (under) { best = BANDS.length - 1; bs = Math.floor(_p.dot(BANDS[best]) * 4.2 + 8); if ((q + r) % 5 === 0) continue; }
+      if (under) best = BANDS.length - 1;
       // which way that strand runs, on the screen
       _t.crossVectors(BANDS[best], _p).applyQuaternion(ball.q);
       const tx = _t.x, ty = -(_t.y * cE - _t.z * sE);
-      const ax = Math.abs(tx), ay = Math.abs(ty);
-      const g = ay < ax * 0.45 ? ((bs + best) & 1 ? "~" : "-") : ax < ay * 0.45 ? (dx < -0.72 ? "(" : dx > 0.72 ? ")" : "|") : tx * ty < 0 ? "/" : "\\";
-      // three flat reds: lit from up and to the left, in front
+      const ax = Math.abs(tx) / cw, ay = Math.abs(ty) / ch;
+      const rim = d2 > 0.72;
+      const g = ay < ax * 0.5 ? ((bs + (h & 3) === 1) ? "~" : "\u2500") : ax < ay * 0.5 ? (rim && dx < 0 ? "(" : rim && dx > 0 ? ")" : "\u2502") : tx * ty < 0 ? "/" : "\\";
+      // lit from up and to the left, in front
       const lam = dx * -0.42 + vy * 0.55 + vz * 0.72;
-      const lv = under ? 2 : lam > 0.8 ? 0 : lam > 0.3 ? 1 : 2, tn = tone[lv], k2 = under ? 0.8 : (bs + best) % 3 === 0 ? 0.9 : 1;
+      const tn = under ? core : lam > 0.82 && (bs + best) % 3 !== 1 ? reds[2] : reds[(bs + best * 2) % 2 === 0 ? 0 : 1];
+      const k2 = under ? 1 : lam < 0.25 ? 0.72 : 1;
       put(X - OX, Y - OY, g, col(YARN[0] * tn[0] * k2, YARN[1] * tn[1] * k2, YARN[2] * tn[2] * k2, fadeT));
     }
     // the loose end: off the edge of the ball towards the thread it trails
@@ -982,7 +1329,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
           const dx = x - px, dy = y - py, flat = Math.abs(dy) * 2.4 < Math.abs(dx), steep = Math.abs(dx) * 2.4 < Math.abs(dy);
           const g = flat ? "~" : steep ? "|" : dx * dy < 0 ? "/" : "\\";
           const q = Math.floor((x - ox) / cw), r = Math.floor((y - oy) / ch), X = ox + (q + 0.5) * cw, Y = oy + (r + 0.5) * ch;
-          if (!seen.has(r * 4096 + q) && !hidden(X, Y)) { seen.add(r * 4096 + q); put(X - OX, Y - OY, g, col(YARN[0] * tone[0][0], YARN[1] * tone[0][1] * 0.6, YARN[2] * tone[0][2] * 0.6, 1)); }
+          if (!seen.has(r * 4096 + q) && !hidden(X, Y)) { seen.add(r * 4096 + q); put(X - OX, Y - OY, g, col(YARN[0] * reds[0][0], YARN[1] * reds[0][1], YARN[2] * reds[0][2], 1)); }
         }
         px = x; py = y;
       }
@@ -1000,7 +1347,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
   const slideHeld = (x: number, y: number) => {
     const s = catPass.snap;
     if (!s || !s.hand) return;
-    catC.style.transform = `translate3d(${s.ox + x - s.sx}px,${s.oy - sprite.cat.head + y - L * 0.035 * cat.pt().k - s.sy}px,0)`;
+    placeCat(s.ox + x - s.sx, s.oy - sprite.cat.head + y - L * 0.035 * cat.pt().k - s.sy, true);
   };
 
   /* ───────── input and the little API ───────── */
@@ -1009,7 +1356,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
   const pVel = () => (performance.now() / 1000 - lastPt > 0.09 ? { x: 0, y: 0 } : { x: pvx, y: pvy });
   /** the pointer swept from (x0, y0) to (x1, y1) (viewport px): if that ran into the yarn, it is pushed along */
   const pushBall = (x0: number, y0: number, x1: number, y1: number) => {
-    if (!anim || ball.held || !ball.onSurface || dragId >= 0 || treat.state === "held" || cat.held()) return;
+    if (!anim || ball.held || ball.away || !ball.onSurface || dragId >= 0 || treat.state === "held" || cat.held()) return;
     const c = ball.pts(world).c, cy = c.y - scrollY, R = ball.r * 1.5;
     const sx = x1 - x0, sy = y1 - y0, sl = sx * sx + sy * sy;
     const u = sl > 0 ? clamp(((c.x - x0) * sx + (cy - y0) * sy) / sl, 0, 1) : 0;
@@ -1032,7 +1379,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     ball.userT = time;
   };
   const hitBall = (x: number, y: number, target: EventTarget | null) => {
-    if (!anim || ball.held) return false;
+    if (!anim || ball.held || ball.away) return false;
     if ((target as Element | null)?.closest?.(INTERACTIVE) || world.inText(x, y)) return false;
     const c = ball.pts(world).c;
     return Math.hypot(x - c.x, y - c.y) < ball.r * 1.2;
@@ -1085,6 +1432,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
   const noMenu = (e: Event) => { if (dragId >= 0 || ballDrag >= 0) e.preventDefault(); };
   const startDrag = (id: number, cx: number, cy: number) => {
     dragId = id;
+    tally("cat", "pick_up", "cat_interact");
     syncEnv();
     cat.grab(cx, cy + scrollY);
     cat.dragTo(cx, cy + scrollY);
@@ -1110,6 +1458,8 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     if (dragId >= 0 || ballDrag >= 0 || e.pointerType === "touch" || treat.state === "held") return;
     const y = e.clientY + scrollY;
     const onCat = !cat.held() && hitCat(e.clientX, y, e.target);
+    // moving over the coat with nothing pressed is a stroke
+    if (onCat && !e.buttons) cat.stroke(Math.min(60, Math.hypot(e.movementX, e.movementY)));
     setHover(onCat || hitJar(e.clientX, y, e.target) || ballDrag < 0 && hitBall(e.clientX, y, e.target), onCat);
   };
   const onDown = (e: PointerEvent) => {
@@ -1124,6 +1474,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
       if (jar.take()) {
         treat.hold(pointer.x, pointer.y);
         took = { t: performance.now(), x: e.clientX, y: e.clientY };
+        tally("cat", "treat", "cat_interact");
         treatHand = true;
         setHover(false);
         root.classList.add("yarn-dragging");
@@ -1139,6 +1490,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     if (hitBall(e.clientX, y, e.target)) {
       e.preventDefault(); // (nor under the yarn)
       ballDrag = e.pointerId;
+      tally("cat", "yarn", "cat_interact");
       syncEnv();
       ball.held = true;
       ball.carried = false; // (out of the cat's mouth, if that is where it was)
@@ -1164,12 +1516,13 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     }
   };
   const onBlur = () => { endDrag(); dropTreat(); dropBall(); };
-  const onResize = () => layout();
+  const onResize = () => { layout(); wake(); };
   /*   dispatchEvent(new CustomEvent("yarncat:summon", { detail: { x, y } }))  come here (viewport px;
    *     default: the terminal on screen, else the lower middle), sit and meow
    *   dispatchEvent(new CustomEvent("yarncat:yarn"))    toss in a fresh ball of yarn
    *   dispatchEvent(new CustomEvent("yarncat:treats"))  the treat jar slides in now */
   const onSummon = (e: Event) => {
+    tally("cat", "summon", "cat_interact");
     const d = (e as CustomEvent<{ x?: number; y?: number } | undefined>).detail;
     let x = d?.x, y = d?.y;
     if (x === undefined || y === undefined) {
@@ -1179,16 +1532,19 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     }
     syncEnv();
     cat.summon(x, y);
+    wake();
   };
   const onYarn = () => {
     syncEnv();
     ball.toss(env, W * rand(0.2, 0.8));
     threads.set(getPath(), []);
     bandDirty = true;
+    wake();
   };
   const onTreats = () => {
     syncEnv();
     if (!sendJar()) nextJar = Math.min(nextJar, time + 1.5); // no room just here: as soon as there is
+    wake();
   };
   const mo = new MutationObserver(() => {
     light = document.documentElement.dataset.theme === "light";
@@ -1196,7 +1552,10 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     bandDirty = true;
     treatDrawn = "";
     paper = getComputedStyle(document.body).backgroundColor || paper;
-    catPass.fresh = catPass.has;
+    parsePaper();
+    atlasDirty = true;
+    catPass.fresh = catPass.has && !gpu;
+    wake();
   });
 
   layout();
@@ -1217,6 +1576,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
       cat.place(env);
       // once a visit, it walks in from the side (not for those who asked for less motion)
       try { if (!calm && !sessionStorage.getItem("yarncat-entered")) { sessionStorage.setItem("yarncat-entered", "1"); cat.enter(); } } catch { /* no storage: no entrance */ }
+      if (calm) cat.force("sit", 6); // (less motion asked for: it is simply there, sitting)
       raf = requestAnimationFrame(frame);
       addEventListener("pointermove", onMove, { passive: true });
       addEventListener("pointerdown", onDown, { capture: true });
@@ -1229,13 +1589,22 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
       addEventListener("yarncat:summon", onSummon);
       addEventListener("yarncat:yarn", onYarn);
       addEventListener("yarncat:treats", onTreats);
+      // (timings for measuring a production build: only when asked for with ?catprof)
+      if (/[?&]catprof\b/.test(location.search)) (window as unknown as Record<string, unknown>).__catprof = prof;
       if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__yarncat = { cat, ball, jar, treat, world, env, threads, prof, parts, anim, hit: hitCat, sendJar, catPass, catC, sprite };
     })
     .catch(() => { /* no cat today */ });
   mo.observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
+  // the glyph atlas is drawn once: again when the page's fonts have come in
+  const onFonts = () => { atlasDirty = true; };
+  document.fonts?.ready.then(onFonts).catch(() => {});
+  document.fonts?.addEventListener?.("loadingdone", onFonts);
+  cleanup.push(() => document.fonts?.removeEventListener?.("loadingdone", onFonts));
   addEventListener("resize", onResize);
-  return () => {
+  const stop = () => {
+    if (!alive) return;
     alive = false;
+    offPerf();
     cancelAnimationFrame(raf);
     mo.disconnect();
     world.dispose();
@@ -1253,6 +1622,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     removeEventListener("yarncat:yarn", onYarn);
     removeEventListener("yarncat:treats", onTreats);
     anim?.dispose();
+    gg?.dispose();
     renderer.dispose();
     catPass.rt.dispose();
     ballPass.rt.dispose();
@@ -1260,6 +1630,9 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     cleanup.forEach(f => f());
     if (import.meta.env.DEV) delete (window as unknown as Record<string, unknown>).__yarncat;
   };
+  // (and if the machine turns out to have nothing to spare mid-visit, the cat goes)
+  const offPerf = onPerfLevel(l => { if (l === 0) stop(); });
+  return stop;
 }
 
 export type { Rect };

@@ -127,6 +127,11 @@ def main():
         i.update(speed_mps=round(v, 4), stride_m=round(v * i['duration'], 4))
     AM.metadata(g, go, clips, go_clips={c['name']: go.clip(c['name']) for c in side['clips'] if c['name'] in ('held_scruff', 'eat', 'bat_ball')}, info_of=info_of, E=E)
     import paint
+    # fluff after every clip is in (it only moves skin; the clips were seated on the smooth body)
+    import fluff, coat
+    fl = fluff.fluff(g, **RS.LOOK['fluff'])
+    print('fluff: tail radius %.4f -> %.4f m' % fl['tail_radius'])
+    coat.coat(g)  # the gray coat first, then the face details on top of it
     paint.paint(g, info)
     # animation list in the sidecar's order
     g.j['animations'].sort(key=lambda a: order.index(a['name']))

@@ -51,20 +51,25 @@ def relax(P, tris, d, rounds):
     return dw[wid]
 
 
-def fatten(g, width=FAT['width'], depth=FAT['depth'], top=FAT['top'], sag=FAT['sag'], rounds=3):
+def fatten(g, width=FAT['width'], depth=FAT['depth'], top=FAT['top'], sag=FAT['sag'], rounds=5, front=0.0):
     M = RS.mesh(g)
     P, N = M['P'].copy(), M['N'].copy()
     f, cy, (z0, z1), fx = profile(g, P, M['W'], M['J'], M['joints'])
     before = measure(g, P, f)
     sx = 1 + (width - 1) * fx
     below = P[:, 1] < cy
-    sy = 1 + ((depth - 1) * below + (top - 1) * ~below) * f
+    # (the skin of the upper thigh and armpit goes down with the belly it joins, or the join creases)
+    # front > 0: the belly's extra depth starts that far (as a part of the trunk's length) behind the
+    # shoulders, so the skin between the elbows and the ribs is not dragged down into a flap
+    sm = lambda x: np.clip(x, 0, 1) ** 2 * (3 - 2 * np.clip(x, 0, 1))
+    fd = sm((z1 - front * (z1 - z0) - P[:, 2]) / ((z1 - z0) * 0.45)) if front > 0 else 1.0
+    sy = 1 + (depth - 1) * below * np.maximum(f, 0.7 * fx) * fd + (top - 1) * ~below * f
     P2 = P.copy()
     P2[:, 0] = P[:, 0] * sx
     P2[:, 1] = cy + (P[:, 1] - cy) * sy
     # the soft belly: the underside hangs, most a little behind the middle, and only where it faces down
     zc = z0 + (z1 - z0) * 0.42
-    P2[:, 1] -= sag * f * np.clip(-N[:, 1], 0, 1) * np.exp(-((P[:, 2] - zc) / ((z1 - z0) * 0.42)) ** 2)
+    P2[:, 1] -= sag * f * fd * np.clip(-N[:, 1], 0, 1) * np.exp(-((P[:, 2] - zc) / ((z1 - z0) * 0.42)) ** 2)
     P2 = P + relax(P, M['I'], P2 - P, rounds)
     N2 = N / np.stack([sx, sy, np.ones(len(P))], 1)
     N2 /= np.linalg.norm(N2, axis=1, keepdims=True)

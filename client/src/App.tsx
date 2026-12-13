@@ -18,6 +18,7 @@ import NotFound from "./pages/NotFound";
 import { ModeProvider, useMode } from "./lib/mode";
 import PlainSite from "./pages/PlainSite";
 import YarnCat from "./components/YarnCat";
+import { catAllowed } from "./lib/cat";
 import TerminalDock from "./terminal/TerminalDock";
 import { asset, cv } from "./data/research";
 function LegacyUpdate() {
@@ -53,7 +54,7 @@ const PLAIN_ANCHOR: Record<string, string> = {
 
 function Body({ path }: { path: string }) {
   const { mode, ready } = useMode();
-  const [catOn] = useState(catDev);
+  const [catOn] = useState(catAllowed);
   const plainPage = mode === "plain" && !OWN_PAGE.some(p => path.startsWith(p));
   useEffect(() => {
     // wait until the saved mode is known, or the plain page scrolls before fun mode replaces it
@@ -83,24 +84,6 @@ function Body({ path }: { path: string }) {
       <TerminalDock />
     </>
   );
-}
-
-/** the cat is still in the workshop: only with ?cat=desk (remembered in localStorage "cat-dev";
- *  ?cat=diorama, the retired room prototype, means the same); any other ?cat= value turns it off */
-function catDev(): boolean {
-  try {
-    const q = new URLSearchParams(location.search).get("cat");
-    if (q !== null) {
-      if (q === "desk" || q === "diorama") localStorage.setItem("cat-dev", "desk");
-      else localStorage.removeItem("cat-dev");
-    }
-    // a desktop toy: nothing of it is mounted (or loaded) on narrow or touch-first screens
-    if (window.innerWidth < 768 || window.matchMedia("(pointer: coarse)").matches) return false;
-    const v = localStorage.getItem("cat-dev");
-    return v === "desk" || v === "diorama";
-  } catch {
-    return false;
-  }
 }
 
 function SiteFooter() {

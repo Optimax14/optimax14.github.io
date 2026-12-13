@@ -5,6 +5,15 @@
 //  - cv_download / cv_open, email_click, profile_click (GitHub, Scholar, LinkedIn),
 //    outbound_click (papers, code, datasets, docs), video_play, plate_interact
 //  - scroll_depth at 25/50/75/100 % per page, and engaged_time when a page is left
+//  - section_view once a section has been on screen (≥40 %) for 1.5 s, and
+//    page_summary when a page is left: seconds, and on-screen seconds per section ("dwell")
+//  - terminal demos: demo_start, demo_touch (first click/drag/key), demo_end (seconds,
+//    clicks, drags, which keys and how often, how it ended)
+//  - the desk cat: cat_interact the first time a visitor does each thing (pick_up, pet,
+//    yarn, treat, summon), and per-page counts in page_summary ("cat")
+//
+// Custom parameters (demo, keys, dwell, …) show up in GA4 reports once they are
+// registered under Admin → Custom definitions; until then they are in DebugView/Explore.
 //
 // Application tracking: send links like https://optimax14.github.io/?ref=nvidia.
 // The tag is kept for the whole visit, attached to every event as `ref`, set as
@@ -62,9 +71,159 @@ let depths = new Set<number>();
 function flushEngagement() {
   if (!lastPath || !pageStart) return;
   const seconds = Math.round((performance.now() - pageStart) / 1000);
-  if (seconds >= 2)
+  if (seconds >= 2) {
     trackEvent("engaged_time", { page_path: lastPath, seconds });
+    const s = summary();
+    trackEvent("page_summary", { page_path: lastPath, seconds, ...s });
+  }
   pageStart = 0;
+}
+
+/* ---- what is on screen, and for how long ---- */
+
+let sectionObs: IntersectionObserver | null = null;
+const onScreen = new Map<Element, number>(); // element → since (ms), while visible
+const dwell = new Map<string, number>(); // section name → seconds on screen this page
+const viewed = new Set<string>();
+const viewTimers = new Map<Element, number>();
+
+function sectionName(el: Element): string {
+  return (
+    el.getAttribute("data-section") ||
+    el.getAttribute("aria-labelledby") ||
+    el.id ||
+    (el.classList.contains("terminal") ? "terminal" : "") ||
+    el.querySelector("h1, h2")?.textContent?.trim().toLowerCase().replace(/\s+/g, "_").slice(0, 40) ||
+    el.tagName.toLowerCase()
+  );
+}
+
+function settle(el: Element, now = performance.now()) {
+  const since = onScreen.get(el);
+  if (since === undefined) return;
+  const name = sectionName(el);
+  dwell.set(name, (dwell.get(name) ?? 0) + (now - since) / 1000);
+  onScreen.set(el, now);
+}
+
+function watchSections() {
+  if (typeof IntersectionObserver === "undefined") return;
+  sectionObs?.disconnect();
+  onScreen.clear();
+  viewTimers.forEach(t => clearTimeout(t));
+  viewTimers.clear();
+  sectionObs = new IntersectionObserver(
+    entries => {
+      const now = performance.now();
+      for (const e of entries) {
+        if (e.isIntersecting && e.intersectionRatio >= 0.4) {
+          if (!onScreen.has(e.target) && !document.hidden) onScreen.set(e.target, now);
+          if (!viewTimers.has(e.target))
+            viewTimers.set(
+              e.target,
+              window.setTimeout(() => {
+                const name = sectionName(e.target);
+                if (!viewed.has(name)) {
+                  viewed.add(name);
+                  trackEvent("section_view", { section: name, page_path: lastPath });
+                }
+              }, 1500)
+            );
+        } else {
+          settle(e.target, now);
+          onScreen.delete(e.target);
+          clearTimeout(viewTimers.get(e.target));
+          viewTimers.delete(e.target);
+        }
+      }
+    },
+    { threshold: [0, 0.4] }
+  );
+  // the page renders after the route changes: look for sections a moment later
+  setTimeout(() => {
+    document
+      .querySelectorAll("main section, main .terminal, main figure, [data-section]")
+      .forEach(el => sectionObs!.observe(el));
+  }, 600);
+}
+
+/* ---- counters that ride along on page_summary ---- */
+
+const counts: Record<string, Map<string, number>> = {};
+const firsts = new Set<string>();
+
+/** count something; the first time per visit it is also sent on its own (as `event`) */
+export function tally(group: string, action: string, event?: string, params: Record<string, unknown> = {}) {
+  const m = (counts[group] ??= new Map());
+  m.set(action, (m.get(action) ?? 0) + 1);
+  const key = group + ":" + action;
+  if (event && !firsts.has(key)) {
+    firsts.add(key);
+    trackEvent(event, { action, page_path: lastPath, ...params });
+  }
+}
+
+const compact = (m: Map<string, number>, max = 100) =>
+  [...m]
+    .sort((a, b) => b[1] - a[1])
+    .map(([k, v]) => k + ":" + Math.round(v))
+    .join(" ")
+    .slice(0, max);
+
+function summary(): Record<string, string> {
+  const now = performance.now();
+  onScreen.forEach((_, el) => settle(el, now));
+  const out: Record<string, string> = {};
+  const d = new Map([...dwell].filter(([, v]) => v >= 1));
+  if (d.size) out.dwell = compact(d);
+  for (const [g, m] of Object.entries(counts)) if (m.size) out[g] = compact(m);
+  dwell.clear();
+  for (const m of Object.values(counts)) m.clear();
+  return out;
+}
+
+/* ---- terminal demos ---- */
+
+type DemoRun = { demo: string; t0: number; clicks: number; drags: number; wheels: number; keys: Map<string, number>; touched: boolean };
+let demoRun: DemoRun | null = null;
+
+export function demoStart(demo: string, via: string) {
+  demoEnd("next");
+  demoRun = { demo, t0: performance.now(), clicks: 0, drags: 0, wheels: 0, keys: new Map(), touched: false };
+  trackEvent("demo_start", { demo, via, page_path: lastPath });
+}
+
+export function demoInput(kind: "click" | "drag" | "wheel" | "key", key?: string) {
+  const r = demoRun;
+  if (!r) return;
+  if (kind === "click") r.clicks++;
+  else if (kind === "drag") r.drags++;
+  else if (kind === "wheel") r.wheels++;
+  else if (key) {
+    const k = key === " " ? "space" : key.replace(/^Arrow/, "").toLowerCase();
+    r.keys.set(k, (r.keys.get(k) ?? 0) + 1);
+  }
+  if (!r.touched) {
+    r.touched = true;
+    trackEvent("demo_touch", { demo: r.demo, input: kind, key: key === " " ? "space" : key, page_path: lastPath });
+  }
+}
+
+export function demoEnd(how: string) {
+  const r = demoRun;
+  if (!r) return;
+  demoRun = null;
+  trackEvent("demo_end", {
+    demo: r.demo,
+    ended_by: how,
+    seconds: Math.round((performance.now() - r.t0) / 1000),
+    touched: r.touched ? 1 : 0,
+    clicks: r.clicks,
+    drags: r.drags,
+    wheels: r.wheels,
+    keys: compact(r.keys),
+    page_path: lastPath,
+  });
 }
 
 export function trackPageView(path: string, title: string) {
@@ -72,6 +231,8 @@ export function trackPageView(path: string, title: string) {
   lastPath = path;
   pageStart = performance.now();
   depths = new Set();
+  viewed.clear();
+  watchSections();
   const r = visitRef();
   if (r) gtag()?.("set", "user_properties", { ref: r });
   trackEvent("page_view", {
@@ -154,7 +315,19 @@ export function installAnalytics() {
     { passive: true }
   );
   document.addEventListener("visibilitychange", () => {
-    if (document.visibilityState === "hidden") flushEngagement();
-    else if (!pageStart) pageStart = performance.now();
+    if (document.visibilityState === "hidden") {
+      demoEnd("left");
+      flushEngagement();
+      onScreen.clear();
+    } else {
+      if (!pageStart) pageStart = performance.now();
+      // sections still on screen start counting again
+      sectionObs?.takeRecords();
+      const now = performance.now();
+      document.querySelectorAll("main section, main .terminal, main figure, [data-section]").forEach(el => {
+        const r = el.getBoundingClientRect();
+        if (r.bottom > 0 && r.top < innerHeight) onScreen.set(el, now);
+      });
+    }
   });
 }

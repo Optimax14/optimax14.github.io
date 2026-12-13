@@ -21,6 +21,10 @@ export class Pane {
   dots: Uint8Array = new Uint8Array(0);
   dotColors: string[] = [];
   bg = "#0f0f11";
+  /** no background: flush clears to transparent so the page shows through (margin art) */
+  transparent = false;
+  /** device-pixel scale the backing store was sized with */
+  dpr = 1;
 
   constructor(canvas: HTMLCanvasElement, rows: number, fontSize = 13) {
     this.canvas = canvas;
@@ -31,7 +35,7 @@ export class Pane {
   }
 
   resize() {
-    const dpr = Math.min(2, window.devicePixelRatio || 1);
+    const dpr = (this.dpr = Math.min(1.5, window.devicePixelRatio || 1));
     const ctx = this.ctx;
     ctx.font = `${this.fontSize}px ${FONT_FAMILY}`;
     this.cw = ctx.measureText("M").width;
@@ -46,6 +50,7 @@ export class Pane {
     this.canvas.style.height = h + "px";
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     const n = this.cols * this.rows;
+    this.prevChars = [];
     this.chars = new Array(n).fill(" ");
     this.colors = new Array(n).fill("");
     this.dots = new Uint8Array(n);
@@ -94,13 +99,47 @@ export class Pane {
     return o;
   }
 
+  // what was painted last; a frame that writes the same cells is not painted again
+  private prevChars: string[] = [];
+  private prevColors: string[] = [];
+  private prevDots = new Uint8Array(0);
+  private prevDotColors: string[] = [];
+  private prevLight = false;
+  private same(light: boolean) {
+    const n = this.chars.length;
+    if (light !== this.prevLight || this.prevChars.length !== n) return false;
+    const { chars, colors, dots, dotColors, prevChars, prevColors, prevDots, prevDotColors } = this;
+    for (let i = 0; i < n; i++) {
+      if (chars[i] !== prevChars[i] || dots[i] !== prevDots[i]) return false;
+      if (chars[i] !== " " && colors[i] !== prevColors[i]) return false;
+      if (dots[i] && dotColors[i] !== prevDotColors[i]) return false;
+    }
+    return true;
+  }
+  private remember(light: boolean) {
+    this.prevChars = this.chars.slice();
+    this.prevColors = this.colors.slice();
+    this.prevDots = this.dots.slice();
+    this.prevDotColors = this.dotColors.slice();
+    this.prevLight = light;
+  }
+
   flush() {
     const { ctx, cols, rows, cw, ch } = this;
     const light = this.themeLight();
+    if (this.same(light)) return;
+    this.remember(light);
     const bgWas = this.bg;
-    if (light) this.bg = "#f7f5ef";
-    ctx.fillStyle = this.bg;
-    ctx.fillRect(0, 0, cols * cw, rows * ch);
+    if (this.transparent) {
+      // cleared here, not by the caller: a skipped identical frame must keep its pixels
+      ctx.setTransform(1, 0, 0, 1, 0, 0);
+      ctx.clearRect(0, 0, this.canvas.width, this.canvas.height);
+      ctx.setTransform(this.dpr, 0, 0, this.dpr, 0, 0);
+    } else {
+      if (light) this.bg = "#f7f5ef";
+      ctx.fillStyle = this.bg;
+      ctx.fillRect(0, 0, cols * cw, rows * ch);
+    }
     ctx.font = `${this.fontSize}px ${FONT_FAMILY}`;
     ctx.textBaseline = "middle";
     let last = "";

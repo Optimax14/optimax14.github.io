@@ -4,7 +4,25 @@ import fs from "node:fs";
 import path from "path";
 import { defineConfig } from "vite";
 
-const plugins = [react(), tailwindcss()];
+// dev only: the page posts frame telemetry here (see client/src/lib/devtelemetry.ts), written
+// outside the repo so real-browser glitches can be studied afterwards
+const telemetry = {
+  name: "dev-telemetry",
+  apply: "serve" as const,
+  configureServer(server: { middlewares: { use: (path: string, fn: (req: NodeJS.ReadableStream & { method?: string }, res: { statusCode: number; end: () => void }) => void) => void } }) {
+    const dir = path.join(process.env.HOME || "/tmp", ".cache", "yarncat-staging");
+    fs.mkdirSync(dir, { recursive: true });
+    const file = path.join(dir, "telemetry.jsonl");
+    server.middlewares.use("/__telemetry", (req, res) => {
+      if (req.method !== "POST") { res.statusCode = 405; res.end(); return; }
+      let body = "";
+      req.on("data", (c: Buffer) => (body += c));
+      req.on("end", () => { fs.appendFile(file, body.trim() + "\n", () => {}); res.statusCode = 204; res.end(); });
+    });
+  },
+};
+
+const plugins = [react(), tailwindcss(), telemetry];
 
 function computeBase() {
   // 1) Honor explicit override
