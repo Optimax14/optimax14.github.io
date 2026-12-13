@@ -298,15 +298,25 @@ class ClipAnim implements CatAnim {
   constructor(g: GLTF, bones: THREE.Bone[], side: Sidecar | null) {
     fixMaterials(g.scene);
     // metres, +Y up, facing +Z  ->  facing +X, 1 unit = nose to tail tip
-    // the bind-pose mesh bounds (a skinned mesh's own bounds need a rendered skeleton)
+    // the bind-pose mesh bounds, through the skeleton: the shipped model's vertices are quantized
+    // (whole numbers, with their true size in the skin's bind matrices), so the geometry's own
+    // bounds are not the cat's
     g.scene.updateMatrixWorld(true);
     const box = new THREE.Box3();
     g.scene.traverse(o => {
       const m = o as THREE.Mesh;
       if (!m.isMesh) return;
-      m.geometry.computeBoundingBox();
-      box.union(m.geometry.boundingBox!.clone().applyMatrix4(m.matrixWorld));
+      const sk = o as THREE.SkinnedMesh;
+      if (sk.isSkinnedMesh) {
+        sk.skeleton.update();
+        sk.computeBoundingBox();
+        box.union(sk.boundingBox!.clone().applyMatrix4(sk.matrixWorld));
+      } else {
+        m.geometry.computeBoundingBox();
+        box.union(m.geometry.boundingBox!.clone().applyMatrix4(m.matrixWorld));
+      }
     });
+    if (/[?&]catprof\b/.test(location.search)) console.log("yarncat size", box.getSize(new THREE.Vector3()).toArray().map(v => v.toFixed(5)).join(" "));
     const size = box.getSize(new THREE.Vector3());
     const len = size.z;
     this.len = len;

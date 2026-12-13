@@ -27,10 +27,25 @@ export default function TerminalDock() {
   useEffect(() => (enabled && !open ? registerTerminal(() => setOpen(true), "dock") : undefined), [enabled, open]);
   useEffect(() => setOpen(false), [location]);
 
+  // on touch screens the button steps aside while reading down the page, and comes back on scroll up
+  const [away, setAway] = useState(false);
+  useEffect(() => {
+    if (!enabled || !matchMedia("(pointer: coarse)").matches) return;
+    let lastY = scrollY;
+    const onScroll = () => {
+      const y = scrollY, bottom = y + innerHeight >= document.documentElement.scrollHeight - 80;
+      if (Math.abs(y - lastY) < 12) return;
+      setAway(y > lastY && !bottom);
+      lastY = y;
+    };
+    addEventListener("scroll", onScroll, { passive: true });
+    return () => removeEventListener("scroll", onScroll);
+  }, [enabled]);
+
   if (!enabled) return null;
   return (
     <>
-      <button className={"dock-button" + (open ? " on" : "")} onClick={() => setOpen(o => !o)} aria-expanded={open} aria-label="Open terminal">
+      <button className={"dock-button" + (open ? " on" : "") + (away ? " away" : "")} onClick={() => setOpen(o => !o)} aria-expanded={open} aria-label="Open terminal">
         <span aria-hidden="true">›_</span> terminal <kbd>`</kbd>
       </button>
       {open && (

@@ -133,15 +133,16 @@ const shortVenue = (r: ResearchRecord) =>
       ? "manuscript"
       : r.venue.replace(/^Submitted to (IEEE )?/, "").replace(/^a journal; presented at/, "Journal · presented at");
 
+// 360 px wide copies: the list shows these at ~170 px, so the full figures were 5–10× the bytes
 const thumbs: Record<string, string> = {
-  rpx: "research/rpx/teaser.webp",
-  "autox-semmap": "media/autox.webp",
-  "cellular-sheaves": "research/sheaves/hero.webp",
-  pathpack: "research/pathpack/fig1.webp",
-  intelx: "research/intelx/fig1.webp",
-  "formation-mpc": "research/team-mpc/thumb.webp",
+  rpx: "research/rpx/teaser-360.webp",
+  "autox-semmap": "media/autox-360.webp",
+  "cellular-sheaves": "research/sheaves/hero-360.webp",
+  pathpack: "research/pathpack/fig1-360.webp",
+  intelx: "research/intelx/fig1-360.webp",
+  "formation-mpc": "research/team-mpc/thumb-360.webp",
   "minimum-degree": "media/sparsity.svg",
-  "mental-fatigue": "research/hcore/legos.webp",
+  "mental-fatigue": "research/hcore/legos-360.webp",
 };
 const paperOrder = [
   "rpx",
@@ -314,7 +315,7 @@ export default function PlainHome({ hero }: { hero?: ReactNode }) {
               <li key={r.slug}>
                 <div className="thumb">
                   {thumbs[r.slug] ? (
-                    <img src={asset(thumbs[r.slug])} alt="" loading="lazy" />
+                    <img src={asset(thumbs[r.slug])} alt="" loading="lazy" decoding="async" />
                   ) : r.slug === "formation-mpc" ? (
                     <FormationArt />
                   ) : r.slug === "cholesky-modification" ? (

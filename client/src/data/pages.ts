@@ -48,6 +48,9 @@ export const legacyPaths = [
   "/updates/nova",
   "/updates/autox-semmap",
 ];
+/** GitHub Pages answers /foo with a 301 to /foo/, so canonical URLs end in a slash. */
+export const canonicalUrl = (path: string) =>
+  origin + (path === "/" ? "/" : path.replace(/\/?$/, "/"));
 export function pageMetadata(path: string) {
   return (
     pages[path] ?? {

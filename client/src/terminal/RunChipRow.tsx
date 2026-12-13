@@ -12,9 +12,9 @@ const ROW: [string, string, string][] = [
 /** The demos as a row of cards under the terminal. */
 export default function RunChipRow() {
   return (
-    <div className="t-row" role="list">
+    <div className="t-row" role="group" aria-label="Demos">
       {ROW.map(([group, cmd, text]) => (
-        <button key={cmd} role="listitem" className="t-row-item" onClick={() => runInTerminal(cmd)} data-track="demo_card">
+        <button key={cmd} className="t-row-item" onClick={() => runInTerminal(cmd)} data-track="demo_card">
           <span className="t-row-group mono">{group}</span>
           <span className="t-row-cmd mono">
             <span aria-hidden="true">›</span> {cmd}

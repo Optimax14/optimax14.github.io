@@ -21,6 +21,8 @@ export interface Demo {
   side?(): [string, string?][];
   /** printed once the demo is stopped */
   summary?(): string;
+  /** free what the demo holds outside the page (a worker); it keeps drawing its last frame */
+  dispose?(): void;
 }
 
 export const C = {

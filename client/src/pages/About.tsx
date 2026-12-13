@@ -5,6 +5,7 @@ import { asset, cv, profile } from "@/data/research";
 import { lazy, Suspense, type ReactNode } from "react";
 import { useMode } from "@/lib/mode";
 import AsciiPhoto from "@/components/AsciiPhoto";
+import { ZoomImg } from "@/components/Lightbox";
 
 const MarginFetch = lazy(() => import("@/terminal/MarginFetch"));
 const MarginDrones = lazy(() => import("@/terminal/MarginDrones"));
@@ -44,7 +45,7 @@ export default function About() {
           <SocialLinks withCv className="ab-social" />
         </div>
         <figure className="ab-photo">
-          <img src={asset("media/portrait.webp")} alt="Itay Kadosh" width={700} height={700} />
+          <ZoomImg src={asset("media/portrait.webp")} alt="Itay Kadosh" width={700} height={700} />
         </figure>
       </header>
       <div className="ab-timeline">
@@ -71,10 +72,10 @@ export default function About() {
       </p>
       <div className="ab-strip">
         <figure>
-          <img src={asset("media/sparsity.svg")} alt="Sparsity of a grid Laplacian factor under natural and minimum-degree orderings, fill-in highlighted" loading="lazy" />
+          <ZoomImg src={asset("media/sparsity.svg")} alt="Sparsity of a grid Laplacian factor under natural and minimum-degree orderings, fill-in highlighted" loading="lazy" />
         </figure>
         <figure>
-          <img src={asset("research/sheaves/hero.webp")} alt="Overview figure of layered control on cellular sheaves" loading="lazy" />
+          <ZoomImg src={asset("research/sheaves/hero.webp")} alt="Overview figure of layered control on cellular sheaves" loading="lazy" />
         </figure>
       </div>
       <p className="ab-cap mono">A fill-reducing ordering at work, and layered control on cellular sheaves.</p>
@@ -107,13 +108,13 @@ export default function About() {
       </p>
       <div className="ab-strip ab-strip-3">
         <figure>
-          <img src={asset("media/about/soccer_irvl.webp")} alt="The IRVL lab at a soccer game" loading="lazy" />
+          <ZoomImg src={asset("media/about/soccer_irvl.webp")} alt="The IRVL lab at a soccer game" loading="lazy" />
         </figure>
         <figure>
-          <img src={asset("media/about/hotpot.webp")} alt="IRVL lab dinner" loading="lazy" />
+          <ZoomImg src={asset("media/about/hotpot.webp")} alt="IRVL lab dinner" loading="lazy" />
         </figure>
         <figure>
-          <img src={asset("media/about/thanksgiving.webp")} alt="IRVL Thanksgiving dinner" loading="lazy" />
+          <ZoomImg src={asset("media/about/thanksgiving.webp")} alt="IRVL Thanksgiving dinner" loading="lazy" />
         </figure>
       </div>
       <p className="ab-cap mono">The IRVL crew, outside the lab.</p>
@@ -132,13 +133,13 @@ export default function About() {
       </p>
       <div className="ab-strip ab-strip-3">
         <figure>
-          <img src={asset("research/hcore/legos.webp")} alt="The task-rotation experiment: participants at the assembly and sorting workstations" loading="lazy" />
+          <ZoomImg src={asset("research/hcore/legos.webp")} alt="The task-rotation experiment: participants at the assembly and sorting workstations" loading="lazy" />
         </figure>
         <figure>
-          <img src={asset("media/about/hcore_poster.webp")} alt="Presenting the HCORE poster at the REU poster session" loading="lazy" />
+          <ZoomImg src={asset("media/about/hcore_poster.webp")} alt="Presenting the HCORE poster at the REU poster session" loading="lazy" />
         </figure>
         <figure>
-          <img src={asset("media/about/clemson.webp")} alt="The REU cohort in front of the Greetings from Clemson mural" loading="lazy" />
+          <ZoomImg src={asset("media/about/clemson.webp")} alt="The REU cohort in front of the Greetings from Clemson mural" loading="lazy" />
         </figure>
       </div>
       <p className="ab-cap mono">The experiment, the poster session (<a href={asset("papers/hcore-mental-fatigue-poster.pdf")} target="_blank" rel="noreferrer">poster, PDF</a>), and the REU cohort.</p>

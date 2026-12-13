@@ -78,6 +78,57 @@ Reference photos are private, in `~/.cache/yarncat-staging/ref/` (never copy int
 Rules: one heavy process at a time under `flock <scratchpad>/heavy.lock`, niced, headless (Vulkan).
 A second agent owns the GPU glyph path in engine.ts (`renderPass`, `toGlyphs`, frame budget, glyphgpu.ts).
 
+## 165 Hz stutter, model size, late loading (Dec 13)
+
+**Stutter (real Firefox 161, 165 Hz: every other vsync missed while the cat moves).** Reproduced
+in headless Firefox with `layout.frame_rate=165` (`scripts/cat/capture/gpu/f.mjs`: every rAF
+callback timed, gaps classified by "the frame after a tick"). Cause: the thread band, one canvas
+1.8 viewports tall. Any touch of it (a few glyphs at the yarn's end, or the 1.2 s fade redraw)
+made the frame AFTER the tick miss its refresh: the compositor takes a changed canvas whole.
+The cat's own script was never the cost (tick frames p95 2-4 ms).
+
+- The band is now strips (`placeBand`, `drawStrip`, `growBand`): ~150 px tall, cut on glyph rows,
+  empty ones `display:none`. Growing touches one strip; the fade redraw does one strip a tick.
+  The strips live in a div (`band`), which must stay `width:100%` (a global `max-width` on
+  canvases made them 0 wide when the div was 0 wide: thread invisible, shipped once in 844f25c).
+- Sprite placement is sub-pixel (1/64 px) while the cat moves or is carried, whole device pixels at
+  rest (`placeCat(x, y, glide)`).
+- `?catprof` extras: `__catprof.skip("band,place,render,blit,round")` leaves parts of a frame out,
+  `__catprof.n` counts band/strip work.
+
+Headless Firefox, 165 Hz, DPR 1.15, missed refreshes (gap > 1.5 intervals):
+
+| | before | after |
+|---|---|---|
+| resting | 0.0% | 0.0% |
+| walking (thread on the page) | 6.6-7.8% | 0.0% |
+| playing with the yarn | 12.3-13.2% | 0.0-0.2% |
+| dragging | 1.2% | 0.2% |
+
+Tick frames after: p50 1-2 ms, p95 2-3 ms, max 5-6 ms (resting: one 11 ms tick in 4 s, the page
+scan). Headless Chrome cannot judge this: with every bit of cat work skipped it paces worse (84
+frames/s) than with it (135), so its numbers say nothing about the cat.
+
+**Model size.** `client/public/cat/cat.glb` 1,465,580 B -> 133,792 B, plus the clips in
+`client/public/cat/anim.bin`, 151,863 B: 285,655 B together. The full model (what Blender and the
+scripts here read and write) is now `scripts/cat/model/cat.glb`; the shipped pair is made from it
+by `scripts/cat/pack/pack.sh` (`pack.mjs` + `@gltf-transform/cli` prune, resize 256, meshopt).
+NOTE: `build_cat.py`, `author_gaits.py`, `glbrig.py` still name `client/public/cat/cat.glb`: point
+them at `scripts/cat/model/cat.glb` and run `pack.sh` after.
+
+- Clips out of the glTF: its JSON spent 280 KB on 1258 channels before any key. `anim.bin` =
+  small JSON header + rotations (meshopt quaternion filter, 12 bits, vertex codec v0) + positions
+  (int16). Still bones are one key. Read by `yarncat/clips.ts` with three's own MeshoptDecoder.
+  Read-back error: rotations <= 0.067 deg, positions 5e-6 model units.
+- Mesh: meshopt + quantization; coat texture 1024 -> 256 px (the cat is drawn ~130 texels tall).
+- Quantized vertices carry their size in the skin's bind matrices, so `anim.ts` measures the cat
+  through the skeleton now (size 0.16835 0.35051 0.71975 vs 0.16838 0.35054 0.71975 before).
+
+**Loading.** `YarnCat.tsx`: window `load`, then 1.5 s, then `requestIdleCallback` (timeout 4 s).
+Measured: load event 460-540 ms, engine chunk at ~2.0 s, model + clips at ~2.05 s. The 148 KB
+(gzip) three.js chunk (named GLTFLoader-*) is still fetched at ~0.2 s: `terminal/MarginFetch`
+shares it and the index chunk asks for it; not the cat's.
+
 ## Smooth-motion pass (real-browser telemetry: Firefox 161, 165 Hz, DPR 1.154)
 
 Telemetry showed perf level 1, ~21 position ticks/s while walking, sprite moving in 3-6 px lattice

@@ -23,6 +23,7 @@ import {
 } from "@/data/research";
 import { cvHeader, cvPublicationGroups } from "@/data/cv";
 import "@/styles/plain.css";
+import { ZoomImg } from "@/components/Lightbox";
 
 const ME = "Itay Kadosh";
 const byId = (slug: string) => research.find(r => r.slug === slug);
@@ -46,7 +47,7 @@ function LinkRow({ links }: { links: ResearchLink[] }) {
     <p className="ps-links">
       {links.map((l, i) => (
         <span key={l.label}>
-          {i > 0 && <span className="ps-sep"> / </span>}
+          {i > 0 && <span className="ps-sep" aria-hidden="true"> / </span>}
           <A to={l.href}>{l.label.toLowerCase()}</A>
         </span>
       ))}
@@ -69,6 +70,23 @@ function Authors({ record }: { record: ResearchRecord }) {
 }
 
 /* ---------- image choices (newest assets first) ---------- */
+
+// Figures that also ship smaller copies ("-360.webp", "-800.webp"), with the original's width.
+// Thumbnails show at 168 px (full width on phones), so the full figure was 5–10× the bytes.
+const SMALL: Record<string, [number, number]> = {
+  "research/rpx/clutter.webp": [360, 768],
+  "research/pathpack/fig1.webp": [360, 1092],
+  "media/autox.webp": [360, 1000],
+  "research/sheaves/hero.webp": [360, 1600],
+  "research/intelx/fig1.webp": [360, 1043],
+  "research/team-mpc/thumb.webp": [360, 1165],
+  "research/hcore/legos.webp": [360, 1400],
+  "research/rpx/teaser.webp": [800, 1600],
+};
+function srcSet(src: string) {
+  const s = SMALL[src];
+  return s ? `${asset(src.replace(/\.webp$/, `-${s[0]}.webp`))} ${s[0]}w, ${asset(src)} ${s[1]}w` : undefined;
+}
 
 type Thumb = { src: string; fit?: "cover" | "contain"; pos?: string; alt: string };
 const thumbs: Record<string, Thumb> = {
@@ -116,8 +134,10 @@ function Thumbnail({ record }: { record: ResearchRecord }) {
   if (t) {
     return (
       <div className={"ps-thumb" + (t.fit === "contain" ? " is-contain" : "")}>
-        <img
+        <ZoomImg
           src={asset(t.src)}
+          srcSet={srcSet(t.src)}
+          sizes="(max-width: 640px) 100vw, 168px"
           alt={t.alt}
           loading="lazy"
           style={t.pos ? { objectPosition: t.pos } : undefined}
@@ -275,8 +295,9 @@ export default function PlainSite() {
             <p className="ps-avail">{profile.availability}.</p>
             <SocialLinks withCv className="ps-social" />
           </div>
-          <img
-            className="ps-portrait"
+          <ZoomImg
+            className="ps-portrait-zoom"
+            imgClassName="ps-portrait"
             src={asset("media/portrait.webp")}
             alt={profile.name}
             width={700}
@@ -353,7 +374,7 @@ export default function PlainSite() {
           <h2 className="ps-h2">Robots</h2>
           {robots.map(r => (
             <article key={r.key} className="ps-robot">
-              <img src={asset(r.img)} alt={r.alt} loading="lazy" />
+              <img src={asset(r.img)} srcSet={srcSet(r.img)} sizes="(max-width: 640px) 100vw, 300px" alt={r.alt} loading="lazy" decoding="async" />
               <div>
                 <h3 className="ps-title">{r.name}</h3>
                 <p className="ps-venue">
@@ -447,7 +468,7 @@ export default function PlainSite() {
           <p className="ps-contact-links">
             {contactLinks.slice(2).map((l, i) => (
               <span key={l.label}>
-                {i > 0 && <span className="ps-sep"> / </span>}
+                {i > 0 && <span className="ps-sep" aria-hidden="true"> / </span>}
                 <A to={l.href}>{l.label}</A>
               </span>
             ))}

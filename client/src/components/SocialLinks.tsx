@@ -48,19 +48,19 @@ export default function SocialLinks({ withMail = true, withCv = false, className
   return (
     <span className={`social ${className}`}>
       {withCv && (
-        <Link href="/cv" className="social-btn social-cv" title="CV">
+        <Link href="/cv" className="social-btn social-cv" title="CV" aria-label="CV">
           <FileText size={17} aria-hidden="true" />
           <span>CV</span>
         </Link>
       )}
       {withMail && (
-        <a className="social-btn" href={"mailto:" + profile.email} title={profile.email}>
+        <a className="social-btn" href={"mailto:" + profile.email} title={profile.email} aria-label={"Email " + profile.email}>
           <Mail size={17} aria-hidden="true" />
           <span>Email</span>
         </a>
       )}
       {items.map(i => (
-        <a key={i.label} className="social-btn" href={i.href} target="_blank" rel="noreferrer" title={i.label}>
+        <a key={i.label} className="social-btn" href={i.href} target="_blank" rel="noreferrer" title={i.label} aria-label={i.label + " (opens in a new tab)"}>
           {i.icon}
           <span>{i.short}</span>
         </a>
