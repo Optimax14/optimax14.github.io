@@ -1,3 +1,4 @@
+import { catAllowed } from "../lib/cat";
 import { asset, cv, profile, research, PublicationStatus } from "@/data/research";
 import type { Demo } from "./demos/types";
 import { knotDemo } from "./demos/knot";
@@ -536,13 +537,8 @@ export function run(input: string): Result {
 
 /** the shy third cat: only around on desktop, and only when it has been let out (?cat=desk) */
 function summonCat(what: "summon" | "yarn" | "treats"): Result {
-  let here = false;
-  try {
-    here = !!localStorage.getItem("cat-dev") && window.innerWidth >= 768 && !window.matchMedia("(pointer: coarse)").matches;
-  } catch {
-    here = false;
-  }
-  if (!here) return { lines: [[d(what === "summon" ? "no cat here right now. it's shy (and still in the workshop)." : "you hold it out. nobody comes. the cat is still in the workshop.")]] };
+  const here = catAllowed() && document.documentElement.dataset.mode === "terminal";
+  if (!here) return { lines: [[d(what === "summon" ? "no cat here right now. it's shy (and only comes out on a desktop screen)." : "you hold it out. nobody comes. the cat only lives on desktop screens.")]] };
   window.dispatchEvent(new CustomEvent("yarncat:" + what, { detail: { x: window.innerWidth / 2, y: window.innerHeight * 0.6 } }));
   const say = { summon: "psst psst psst… something stirs in the margins.", yarn: "a ball of red yarn rolls onto the desk.", treats: "you shake the treat jar. ears perk up somewhere." }[what];
   return { lines: [[d(say)]] };

@@ -28,7 +28,10 @@ LOOK = dict(
     belly=0.014,       # the pouch under the belly, metres
     # how fat the mid-section is, on top of trunk_girth (fatten.py: width / depth below the spine /
     # depth above it as factors at mid-body, fading out at the shoulders and hips; sag in metres)
-    fat=dict(width=1.24, depth=1.26, top=1.06, sag=0.006),
+    fat=dict(width=1.26, depth=1.40, top=1.07, sag=0.008),
+    # fur (fluff.py). The tail here is already thickened by tail_girth, so it gets less than the
+    # live model's 1.5: both end near 3 cm radius at mid-tail
+    fluff=dict(tail=0.95, tail_tip=0.45),
     neck=0.72, neck_girth=1.22,  # short thick neck
     head=1.34, head_wide=1.10,   # big round head with cheeks
     ear=1.12, ear_out=0.004,

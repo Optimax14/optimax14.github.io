@@ -60,7 +60,7 @@ def paint(g, info):
     # ears: dark backs, pale linings (the lining faces forward)
     ear = np.isin(dom, ['ear.L', 'ear.R'])
     N = M['N']
-    _splat(img, UV, tris, np.where(ear & (N[:, 2] < 0.1), 0.55, 0), (70, 54, 44), 1.0)
+    _splat(img, UV, tris, np.where(ear & (N[:, 2] < 0.1), 0.55, 0), (58, 64, 78), 1.0)
     _splat(img, UV, tris, np.where(ear & (N[:, 2] > 0.35), 0.6, 0), (246, 214, 205), 1.0)
     out = Image.fromarray(np.clip(img, 0, 255).astype(np.uint8))
     # the eyes themselves: wide dark pupils in a thin bright ring, one glint

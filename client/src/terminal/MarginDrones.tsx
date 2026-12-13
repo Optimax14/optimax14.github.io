@@ -1,5 +1,7 @@
 import { useEffect, useRef } from "react";
 import { Pane, rgb, type RGB, type Vec3 } from "./pane";
+import { idleSeconds, onWake } from "@/lib/idle";
+import { Pacer } from "@/lib/pace";
 import {
   Scene,
   lineGlyph,
@@ -20,8 +22,9 @@ import {
  *  along the links. The formation drifts and banks toward the pointer, and a click (or
  *  time) hands it a new shape to converge to. */
 
-const FONT = 4;
-const ROWS = 64;
+// 5 px cells (rows trimmed to keep the canvas height): 4 px glyphs read as gray specks
+const FONT = 5;
+const ROWS = 46;
 const N = 3;
 const RANGE = 1.35; // communication range (m)
 
@@ -53,11 +56,7 @@ export default function MarginDrones() {
     const c = canvas.current!;
     c.getContext("2d", { alpha: true });
     const p = new Pane(c, ROWS, FONT);
-    Object.defineProperty(p, "bg", {
-      get: () => "rgba(0,0,0,0)",
-      set: () => {},
-      configurable: true,
-    });
+    p.transparent = true; // flush clears instead of filling, so the page shows through
     const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 
     const scene = new Scene();
@@ -181,11 +180,6 @@ export default function MarginDrones() {
     const right = (): Vec3 => [Math.cos(cam.yaw), 0, -Math.sin(cam.yaw)];
 
     const draw = () => {
-      const ctx = p.ctx;
-      ctx.setTransform(1, 0, 0, 1, 0, 0);
-      ctx.clearRect(0, 0, c.width, c.height);
-      const dpr = Math.min(2, window.devicePixelRatio || 1);
-      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       p.clear();
       scene.ambient =
         document.documentElement.dataset.theme === "light" ? 0.34 : 0.2;
@@ -254,9 +248,23 @@ export default function MarginDrones() {
       p.flush();
     };
 
+    const pacer = new Pacer();
+    let unwake: (() => void) | null = null;
     const frame = (now: number) => {
+      // decoration: 30 fps while someone is around, a gentle 15 fps while they read, and
+      // asleep (no frames at all) after 90 s without input, until the next sign of life
+      const idle = idleSeconds();
+      if (idle > 90) {
+        raf = 0;
+        unwake = onWake(() => {
+          unwake = null;
+          last = performance.now();
+          raf = requestAnimationFrame(frame);
+        });
+        return;
+      }
       raf = requestAnimationFrame(frame);
-      if (!visible || document.hidden || now - last < 33) return;
+      if (!visible || document.hidden || !pacer.tick(now, 1000 / (idle > 20 ? 15 : 30))) return;
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       if (reduce) {
@@ -316,6 +324,7 @@ export default function MarginDrones() {
     raf = requestAnimationFrame(frame);
     return () => {
       cancelAnimationFrame(raf);
+      unwake?.();
       removeEventListener("pointermove", onMove);
       removeEventListener("pointerdown", onDown);
       removeEventListener("resize", onResize);

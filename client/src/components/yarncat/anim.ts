@@ -506,7 +506,11 @@ class ClipAnim implements CatAnim {
       else if (c.act === "land") steps = [{ k: "jump_land", ts: 1.2 }, { k: "idle_stand", ts: 1 }];
       else if (c.act === "fall") steps = [{ k: "fall_right", ts: c.actRate ?? 1.4 }];
       else if (URGENT.has(c.act)) steps = [{ k, ts: 1 }];
-      else steps = [...this.route(want), { k, ts: c.actRate ?? 1 }]; // the brain may hurry a clip (the entrance)
+      else {
+        // the brain may hurry a clip (the entrance), and then the way into it (sitting down) too
+        const hurry = c.actRate && c.actRate > 1 ? Math.min(1.7, c.actRate) : 1;
+        steps = [...this.route(want).map(st => ({ k: st.k, ts: st.ts * hurry })), { k, ts: c.actRate ?? 1 }];
+      }
       if (c.act === "sit" || c.act === "look") { if (this.pose === "sit") steps = [{ k: "sit_idle", ts: 1 }]; }
       // a one-shot sitting clip ends sitting: hold the sit afterwards
       if (want === "sit" && !this.loops(k)) steps.push({ k: "sit_idle", ts: 1 });

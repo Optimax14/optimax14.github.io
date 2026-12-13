@@ -1908,6 +1908,13 @@ thead {
   border-color: #2c2b30;
   box-shadow: 0 0 0 1px rgba(255, 107, 44, 0.08);
 }
+.demo.live:focus {
+  outline: none;
+}
+.demo.live:focus-visible,
+.demo.live:focus {
+  border-color: rgba(255, 107, 44, 0.55);
+}
 .demo-canvas {
   position: relative;
   width: 100%;
@@ -2383,10 +2390,15 @@ thead {
 .site-header {
   transition: background 0.35s, border-color 0.35s;
 }
-@media (max-width: 760px) {
+/* the name and lede need the full width until there is room for both columns */
+@media (max-width: 980px) {
   .stage-head {
     flex-direction: column;
     align-items: flex-start;
+    gap: 18px;
+  }
+  .stage-lede {
+    max-width: 44rem;
   }
   .stage-side {
     text-align: left;
@@ -3141,8 +3153,9 @@ html[data-theme="dark"] .run-chip {
 html[data-theme="dark"] .run-chip:hover { background: #2d2c33; }
 
 /* ---- logos: transparent on the page in both themes; lightened twins in dark ---- */
-.tlogo-d { display: none; }
-html[data-theme="dark"] .tlogo-l { display: none; }
+/* only one twin at a time, whatever layout rule (e.g. "img { display: block }") applies */
+html:not([data-theme="dark"]) .tlogo-d { display: none !important; }
+html[data-theme="dark"] .tlogo-l { display: none !important; }
 html[data-theme="dark"] .tlogo-d { display: block; }
 html[data-theme="dark"] :is(.ab-logo, .ab-logos img, .ab-logos .tlogo),
 html[data-theme="dark"] .plain-site .ps-logo {
@@ -3248,3 +3261,22 @@ html[data-mode="terminal"] .result-line { font-family: var(--mono, monospace); f
 html[data-mode="terminal"][data-theme="light"] .t-m { color: #8a3fb0; }
 html[data-mode="terminal"][data-theme="light"] .t-cy { color: #167a74; }
 html[data-mode="terminal"][data-theme="light"] .t-y { color: #9a6d00; }
+
+@media (max-width: 980px) { .stage-links .social { justify-content: flex-start; } }
+/* the smallest phones (360 px): the nav must fit without sideways scrolling */
+@media (max-width: 380px) {
+  .site-header nav { padding: 12px 12px; }
+  .nav-right { gap: 8px !important; }
+  .nav-links { gap: 9px; font-size: 0.78rem; }
+}
+
+/* ==== a11y/mobile/lightbox pass (About lightbox, margin art, focus, contrast) ==== */
+/* margin drones and Fetch: 5 px glyphs are mostly antialiasing, so give the ink more
+   weight: darker on paper, a touch brighter on black */
+html[data-theme="light"] :is(.margin-drones, .margin-arm) canvas {
+  filter: brightness(0.45) saturate(1.4);
+}
+html[data-theme="dark"] :is(.margin-drones, .margin-arm) canvas {
+  filter: brightness(1.2);
+}
+/* ==== end a11y/mobile/lightbox pass ==== */

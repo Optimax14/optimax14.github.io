@@ -70,6 +70,8 @@ export class World {
   /** when the page last changed shape that we heard of: it is looked over often for a while after
    *  (fonts and lazy parts settling), then only now and then (a look costs a few milliseconds) */
   private born = performance.now();
+  /** what the last look over the page cost, ms */
+  scanMs = 0;
   private hdr: Element | null = null;
   private docHSeen = 0;
   private checked = 0;
@@ -108,10 +110,12 @@ export class World {
     this.L = L;
     this.W = W;
     this.scanSy = sy;
+    const t0 = performance.now();
     // (the header is fixed: where it ends is read with the rest, not every frame)
     if (!this.hdr || !this.hdr.isConnected) this.hdr = document.querySelector(".site-header");
     this.headerBottom = this.hdr ? Math.max(0, this.hdr.getBoundingClientRect().bottom) : 0;
     this.scan();
+    this.scanMs = performance.now() - t0;
     this.version++;
     return true;
   }
@@ -171,14 +175,18 @@ export class World {
     // and any other words on the page (trees, spans in plain divs): the text nodes themselves
     const main = document.getElementById("root");
     if (main) {
-      const tw = document.createTreeWalker(main, NodeFilter.SHOW_TEXT);
+      // (not into what is skipped, what was just measured as a paragraph, or the panes: those are
+      // kept clear as a whole, and a terminal can hold thousands of text nodes)
+      const panes = new Set<Element>(outer.map(b => b.el));
+      const tw = document.createTreeWalker(main, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT, {
+        acceptNode: nd => nd.nodeType === 3 ? NodeFilter.FILTER_ACCEPT
+          : panes.has(nd as Element) || (nd as Element).matches(SKIP) || (nd as Element).matches(TEXT) ? NodeFilter.FILTER_REJECT : NodeFilter.FILTER_SKIP,
+      });
       const range = document.createRange();
       let n: Node | null;
       let count = 0;
       while ((n = tw.nextNode()) && count < 4000) {
         if (!n.nodeValue || !n.nodeValue.trim()) continue;
-        const pe = n.parentElement;
-        if (!pe || pe.closest(SKIP) || pe.closest(TEXT)) continue;
         count++;
         range.selectNodeContents(n);
         const r = range.getBoundingClientRect();

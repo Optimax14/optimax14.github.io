@@ -1,5 +1,6 @@
 import { useEffect, useRef } from "react";
 import { asset } from "@/data/research";
+import { Pacer } from "@/lib/pace";
 
 const RAMP = " .:-=+*#%@";
 // 70 tones, sparse to dense: for the high-fidelity (masked) portraits
@@ -52,6 +53,7 @@ export default function AsciiPhoto({
     if (mimg) mimg.src = asset(mask!);
     let cells: { ch: string; col: string; t: number; gt: number; m: number }[] = [];
     let wash: string[] = [];
+    let sample: HTMLCanvasElement | null = null, washAlpha = 0;
     let cols = 0, rows = 0, cw = 0, chH = 0, raf = 0, dpr = 1;
     let p = 0, target = 0, last = 0;
     const group = el.parentElement?.closest(".photos, .ab-gallery, .ab-photos") ?? el.parentElement!;
@@ -83,6 +85,7 @@ export default function AsciiPhoto({
       else (h = w / br), (y0 = (img.naturalHeight - h) / 2);
       sx.drawImage(img, x0, y0, w, h, 0, 0, cols, rows);
       const d = sx.getImageData(0, 0, cols, rows).data;
+      sample = s;
       let md: Uint8ClampedArray | null = null;
       if (mimg) {
         sx.clearRect(0, 0, cols, rows);
@@ -96,6 +99,8 @@ export default function AsciiPhoto({
       cells = [];
       wash = [];
       layer = null;
+      cancelAnimationFrame(more);
+      more = 0;
       // stretch each photo's own luminance range (2nd–98th percentile) to the full ramp
       const lums: number[] = [];
       for (let i = 0; i < cols * rows; i++) lums.push((0.2126 * d[4 * i] + 0.7152 * d[4 * i + 1] + 0.0722 * d[4 * i + 2]) / 255);
@@ -121,7 +126,7 @@ export default function AsciiPhoto({
         };
         const col = `rgb(${f(r)},${f(g)},${f(b)})`;
         // a faint wash of the pixel's own color behind its glyph, so the photo reads at a glance
-        wash.push(md ? "" : `rgba(${r},${g},${b},${dark ? (fine ? 0.42 : 0.3) : fine ? 0.5 : 0.2})`);
+        washAlpha = md ? 0 : dark ? (fine ? 0.42 : 0.3) : fine ? 0.5 : 0.2;
         // a smooth diagonal wipe, with a little grain at the edge
         const x = i % cols, y = Math.floor(i / cols);
         // hover wipe (this photo only) and the row-wide loop threshold
@@ -142,34 +147,47 @@ export default function AsciiPhoto({
       const rx = Math.round(x * cw * dpr) / dpr, ry = Math.round(y * chH * dpr) / dpr;
       return [rx, ry, Math.round((x + n) * cw * dpr) / dpr - rx, Math.round((y + 1) * chH * dpr) / dpr - ry];
     };
-    const renderLayer = () => {
+    // The layer is built a few rows at a time (≈6 ms of work per frame), so a big portrait
+    // never freezes the page: it scans in instead. Background and color wash are one call each.
+    let layerRow = 0, layerCtx: CanvasRenderingContext2D | null = null, more = 0;
+    const startLayer = () => {
       layer = document.createElement("canvas");
       layer.width = c.width;
       layer.height = c.height;
-      const lc = layer.getContext("2d")!;
+      const lc = (layerCtx = layer.getContext("2d")!);
       lc.setTransform(dpr, 0, 0, dpr, 0, 0);
       lc.font = ctx.font;
       lc.textBaseline = "top";
-      const bg = getComputedStyle(el).getPropertyValue("--ap-bg").trim() || "#000";
-      for (let i = 0; i < cells.length; i++) {
-        const cell = cells[i], x = i % cols, y = Math.floor(i / cols);
-        const [rx, ry, rw, rh] = cellRect(x, y);
+      lc.fillStyle = getComputedStyle(el).getPropertyValue("--ap-bg").trim() || "#000";
+      lc.fillRect(0, 0, cols * cw, rows * chH);
+      if (washAlpha && sample) {
+        lc.globalAlpha = washAlpha;
+        lc.imageSmoothingEnabled = false;
+        lc.drawImage(sample, 0, 0, cols, rows, 0, 0, cols * cw, rows * chH);
         lc.globalAlpha = 1;
-        lc.fillStyle = bg;
-        lc.fillRect(rx, ry, rw, rh);
-        if (wash[i]) {
-          lc.fillStyle = wash[i];
-          lc.fillRect(rx, ry, rw, rh);
-        }
-        if (cell.ch !== " ") {
+      }
+      layerRow = 0;
+    };
+    const renderSome = (budget: number) => {
+      const lc = layerCtx!, t0 = performance.now();
+      let lastCol = "";
+      while (layerRow < rows) {
+        const y = layerRow++;
+        for (let x = 0; x < cols; x++) {
+          const cell = cells[y * cols + x];
+          if (!cell || cell.ch === " ") continue;
           lc.globalAlpha = Math.min(1, cell.m * 1.4);
-          lc.fillStyle = cell.col;
+          if (cell.col !== lastCol) lc.fillStyle = lastCol = cell.col;
           lc.fillText(cell.ch, x * cw, y * chH);
         }
+        if (performance.now() - t0 > budget) break;
       }
+      lc.globalAlpha = 1;
+      return layerRow >= rows;
     };
     const draw = () => {
-      if (!layer) renderLayer();
+      if (!layer) startLayer();
+      if (layerRow < rows && !renderSome(6) && !more) more = requestAnimationFrame(() => ((more = 0), draw()));
       const W = el.clientWidth, H = el.clientHeight;
       ctx.clearRect(0, 0, W, H);
       for (let y = 0; y < rows; y++) {
@@ -219,6 +237,7 @@ export default function AsciiPhoto({
 
     // the row-wide loop: runs while the row is on screen
     let hovered = false, visible = false, loopRaf = 0, lastKey = "";
+    const sweepPace = new Pacer();
     const clock = () => {
       let c = clocks.get(group);
       if (!c) clocks.set(group, (c = { t0: performance.now() - (ASCII_HOLD - 1.5) * 1000 }));
@@ -230,7 +249,8 @@ export default function AsciiPhoto({
       // redraw during sweeps, and once at each hold
       const inHold = phase < ASCII_HOLD || (phase > ASCII_HOLD + SWEEP && phase < ASCII_HOLD + SWEEP + PHOTO_HOLD);
       const key = inHold ? (phase < ASCII_HOLD ? "a" : "p") : "s";
-      if (!inHold || key !== lastKey || p !== target) draw();
+      // during sweeps redraw at most ~60 times a second, evenly, whatever the display rate
+      if (key !== lastKey || ((!inHold || p !== target) && sweepPace.tick(now, 1000 / 60))) draw();
       lastKey = key;
       loopRaf = requestAnimationFrame(loopTick);
     };

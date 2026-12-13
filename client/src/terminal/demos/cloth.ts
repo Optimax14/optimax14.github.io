@@ -1,4 +1,5 @@
 import { flipLightness, rgb, type Pane, type RGB } from "../pane";
+import { perfLevel } from "../../lib/perf";
 import { Scene, sphere as sphereMesh, grid, T } from "../render3d";
 import { SparseCholesky, gridNestedDissection } from "../sparseChol";
 import { C, type Demo } from "./types";
@@ -25,7 +26,8 @@ const W_KIND = [80, 6, 0.4]; // structural, shear, bending (soft shear and bendi
 const W_PIN = 1e4;
 const W_GRAB = 600;
 const TEAR = 2.3;
-const ITERS = 8;
+const ITERS = 8; // while someone is pulling at it
+const ITERS_CALM = 4; // in a breeze nobody is touching: half the solves, the same look
 const Y0 = 1.12;
 const BALL_R = 0.42;
 const THICK = 0.018;
@@ -117,6 +119,7 @@ export function clothDemo(): Demo {
   // grab / cut / orbit
   let mode: "none" | "grab" | "orbit" | "slash" = "none";
   let grabbed = -1, grabDepth = 0, moved = 0;
+  let touchedAt = 0, lastIters = ITERS;
   const grabT = [0, 0, 0];
   let note = "";
   let noteT = 0;
@@ -362,7 +365,11 @@ export function clothDemo(): Demo {
       }
     }
     let ts = 0;
-    for (let it = 0; it < ITERS; it++) {
+    const busy = grabbed >= 0 || performance.now() - touchedAt < 3000;
+    const lvl = perfLevel();
+    const iters = lvl === 2 ? (busy ? ITERS : ITERS_CALM) : lvl === 1 ? (busy ? 6 : 3) : busy ? 4 : 2;
+    lastIters = iters;
+    for (let it = 0; it < iters; it++) {
       for (let i = 0; i < 3 * NV; i++) b[i] = mh2 * y[i];
       for (let i = 0; i < NV; i++)
         if (pinned[i]) for (let k = 0; k < 3; k++) b[3 * i + k] += W_PIN * pinTarget[3 * i + k];
@@ -407,7 +414,7 @@ export function clothDemo(): Demo {
       }
     }
     measureStretch();
-    tSolve = tSolve * 0.9 + (ts / ITERS) * 0.1;
+    tSolve = tSolve * 0.9 + (ts / iters) * 0.1;
     tStep = tStep * 0.9 + (performance.now() - t0) * 0.1;
     steps++;
   };
@@ -726,7 +733,7 @@ export function clothDemo(): Demo {
     fontSize: 7,
     keys: "drag: grab · click: cut · right-drag: slash · s: solver · p: pins · w: wind · b: ball · o: ordering · [ ]: substeps · t: tearing · space · r · q",
     status() {
-      const sv = solver === "implicit" ? `implicit PD, ${ITERS} iters, step ${ms(tStep)} ms` : `explicit, ${subs} substeps${diverged ? " · DIVERGED" : `, step ${ms(tExplicit)} ms`}`;
+      const sv = solver === "implicit" ? `implicit PD, ${lastIters} iters, step ${ms(tStep)} ms` : `explicit, ${subs} substeps${diverged ? " · DIVERGED" : `, step ${ms(tExplicit)} ms`}`;
       return `cloth · ${N}×${N} · ${sv} · ${PIN_SETS[pinSet]} · wind ${WIND_NAME[wind]} · ${fps.toFixed(0)} fps${paused ? " · paused" : ""}`;
     },
     side() {
@@ -736,13 +743,13 @@ export function clothDemo(): Demo {
         [imp ? "cloth · implicit (projective dynamics)" : "cloth · explicit (symplectic Euler)", imp ? C.acc : "#e0a040"],
         [`${N}×${N} particles · ${k3(NS)} springs · h ${(H * 1000).toFixed(1)} ms`],
         [`stretch  mean ${(stretchMean * 100).toFixed(1)}%  max ${(stretchMax * 100).toFixed(0)}%`],
-        [noteT > 0 ? "› " + note.slice(0, 36) : imp ? `› every step solves A x = b, ${ITERS}×` : "› no solve, but tiny steps", C.ink],
+        [noteT > 0 ? "› " + note.slice(0, 36) : imp ? `› every step solves A x = b, ${lastIters}×` : "› no solve, but tiny steps", C.ink],
         [""],
         [`A        n ${NV.toLocaleString("en-US")}, nnz ${k3(chol.nnzA)}, 3 rhs`],
         [`ordering ${ordering === "nd" ? "nested dissection" : "natural (banded)"}  (o)`, C.ink],
         [`nnz(L)   ${k3(chol.nnzL)}${ordering === "nd" ? `   natural ${k3(natNnz)}` : ""}`, C.ink],
         [`factor   ${ms(tFactor)} ms, once`],
-        [`solve    ${ms(tSolve)} ms × ${ITERS} per step`, imp ? C.green : C.dim],
+        [`solve    ${ms(tSolve)} ms × ${lastIters} per step`, imp ? C.green : C.dim],
         [""],
         ["pins, grabs, tears: rank-one, in place", C.ink],
         [`${ups} updates · ${downs} downdates · ${ms(upMs)} ms`, C.blue],
@@ -758,6 +765,7 @@ export function clothDemo(): Demo {
       return lines;
     },
     onKey(k) {
+      touchedAt = performance.now();
       if (k === "s") {
         release();
         solver = solver === "implicit" ? "explicit" : "implicit";
@@ -784,6 +792,7 @@ export function clothDemo(): Demo {
       return true;
     },
     onDown(sx, sy, p, button) {
+      touchedAt = performance.now();
       moved = 0;
       if (button === 2) {
         mode = "slash";
@@ -808,6 +817,7 @@ export function clothDemo(): Demo {
       });
     },
     onDrag(dx, dy, sx, sy, p) {
+      touchedAt = performance.now();
       moved += Math.abs(dx) + Math.abs(dy);
       if (mode === "orbit") {
         cam.yaw -= dx * 0.008;

@@ -42,6 +42,8 @@ export type Env = {
   scrollV: number;
   L: number;
   calm: boolean;
+  /** a machine that is struggling (lib/perf level 1): more sitting and sleeping, fewer long runs */
+  lazy?: boolean;
   time: number;
   /** seconds the skeleton still needs to finish its current one-shot clips */
   clipLeft: () => number;
@@ -87,6 +89,8 @@ export class Ball {
   userT = -99;
   /** in the cat's mouth or paws: it goes where the cat puts it */
   carried = false;
+  /** not on the desk yet (it is tossed in once the page has settled) */
+  away = false;
   /** carried by the pointer: its centre under a document point, a little above the desk */
   hold(w: World, px: number, py: number, L: number) {
     const x0 = this.x, z0 = this.z, d = w.desk!;
@@ -145,6 +149,7 @@ export class Ball {
     this.vz = rand(0.2, 0.8) * L;
     this.aloft = true;
     this.lost = 0;
+    this.away = false;
   }
 
   /** where each of some kicks would take it: seconds it rolls, where it stops, whether it leaves the view */
@@ -183,7 +188,7 @@ export class Ball {
   step(dt: number, env: Env) {
     const w = env.world, L = env.L;
     this.rolling = false;
-    if (this.held || this.carried) { this.lost = 0; return; }
+    if (this.held || this.carried || this.away) { this.lost = 0; return; }
     // come down behind a card or a picture: it rolls out by the nearest side
     const under = !this.aloft && !this.sim ? w.slabAt(this.x, this.z) : null;
     if (under && this.speed < L * 1.2) {
@@ -521,8 +526,10 @@ export class Cat {
     if (!d) return;
     const dt = Math.max(1 / 240, this.dt);
     const vx = (x - d.x) / dt, vy = (y - d.y) / dt;
-    d.vx = d.vx * 0.65 + vx * 0.35;
-    d.vy = d.vy * 0.65 + vy * 0.35;
+    // (smoothed over time, not per call: the same hand feels the same at 60 and at 165 frames a second)
+    const kv = 1 - Math.exp(-dt / 0.0387);
+    d.vx += (vx - d.vx) * kv;
+    d.vy += (vy - d.vy) * kv;
     d.px = d.x; d.py = d.y;
     d.x = x; d.y = y;
   }
@@ -574,7 +581,7 @@ export class Cat {
       d.px = d.x; d.py = d.y;
       const raw = Math.atan2(b.x - d.x, b.y - d.y);
       this.phi = 1.05 * Math.tanh(raw / 1.05);
-      this.phiV = this.phiV * 0.5 + ((this.phi - phi0) / Math.max(dt, 1e-3)) * 0.5;
+      this.phiV += ((this.phi - phi0) / Math.max(dt, 1e-3) - this.phiV) * (1 - Math.exp(-dt / 0.024));
       this.setAct("held");
       return;
     }
@@ -722,6 +729,7 @@ export class Cat {
   enter(variant = 0) {
     this.activity = "enter";
     this.forced = false;
+    this.ball.away = true; // (the yarn comes in after the page has settled)
     this.job = this.entrance(variant || 1 + ((Math.random() * 3) | 0));
   }
   private enterAt = 0;
@@ -842,18 +850,12 @@ export class Cat {
     yield* this.wait(rand(1.2, 2), "idle");
     w.invalidate();
     yield* this.wait(0.45, "idle");
-    {
-      // the yarn was put down before the page had its pictures: not left behind one, or on the words
-      const b = this.ball, f = b.pts(w).foot;
-      if (w.slabAt(b.x, b.z) || w.inText(f.x, f.y - b.r) || w.inBlock(f.x, f.y - b.r)) {
-        const bs = this.spot({ near: null, purpose: "ball" });
-        if (bs) b.place(w, bs.s, bs.x, bs.z);
-      }
-    }
+    // the yarn drops in first (it was kept out of sight till the page had its pictures and its words)
+    this.ball.toss(e, rand(0.25, 0.75) * e.W);
     // somewhere clear to stop a little way in from either side; the side with the nearer one wins
     let zMid = w.deskZ(e.scrollY + e.H * rand(0.5, 0.75));
     const pick = (side: number) => {
-      const sp = this.spot({ near: { x: side < 0 ? L * 0.66 : e.W - L * 0.66, z: zMid }, purpose: "rest", maxD: L * 1.8, min: 0 });
+      const sp = this.spot({ near: { x: side < 0 ? L * 0.6 : e.W - L * 0.6, z: zMid }, purpose: "rest", maxD: L * 1.8, min: 0 });
       // (where it can stand side-on, so the stretch and the yawn can be seen, is worth a longer walk;
       // and all of it on the screen, tail and all)
       const sy = sp ? w.project(w.desk!, sp.x, sp.z).y - e.scrollY : 0;
@@ -874,12 +876,13 @@ export class Cat {
     const user = () => (P.inside ? { x: P.x, y: P.y } : { x: e.W / 2, y: e.scrollY + e.H * 0.4 });
     if (v === 3) {
       // a look round the edge first: head and shoulders, no more
-      yield* this.walkTo(side < 0 ? -L * 0.12 : e.W + L * 0.12, this.z, { gait: "walk", stop: L * 0.03, maxT: 2 });
+      this.x = side < 0 ? -L * 0.32 : e.W + L * 0.32; // (a step from showing: the whole of it must fit a first glance)
+      yield* this.walkTo(side < 0 ? -L * 0.12 : e.W + L * 0.12, this.z, { gait: "walk", stop: L * 0.03, maxT: 0.8 });
       this.lookAt = user();
-      yield* this.wait(0.7, "idle");
+      yield* this.wait(0.45, "idle");
     }
     // briskly as far as the last few steps, so that no more than a couple of seconds of it is walking
-    const near = { x: to.x + side * L * 0.25, z: to.z };
+    const near = { x: to.x + side * L * 0.14, z: to.z };
     if (Math.abs(near.x - this.x) > L * 0.3 && Math.sign(near.x - this.x) === Math.sign(to.x - this.x)) yield* this.walkTo(near.x, near.z, { gait: "trot", stop: L * 0.1, maxT: 3, keep: true, until: low });
     yield* this.walkTo(to.x, to.z, { gait: "walk", stop: L * 0.05, maxT: 3, until: low });
     this.lookAt = null;
@@ -889,13 +892,13 @@ export class Cat {
       yield* this.play("stretch");
       yield* this.play("yawn");
     } else if (v === 2) {
-      yield* this.wait(0.5, "sit");
+      // (the yawn sits it down itself: asking for the sit first would start the sitting twice)
       yield* this.play("yawn");
       { const t0 = e.time; yield* this.wait(1, "groom", () => e.time - t0 > 1); }
     } else yield* this.play("yawn");
     this.lookAt = user();
     this.emote(Math.random() < 0.5 ? "?" : "…");
-    yield* this.wait(v === 2 ? rand(0.8, 1) : 0.35, P.inside ? "look" : "sit");
+    yield* this.wait(v === 2 ? 0.4 : 0.25, P.inside ? "look" : "sit");
     this.lookAt = null;
     return true;
   }
@@ -910,6 +913,7 @@ export class Cat {
     this.dt = dt;
     this.actT += dt;
     for (const k in this.cool) this.cool[k] -= dt;
+    this.petAmt = Math.max(0, this.petAmt - dt * 0.3);
     if (this.drag || this.fall) { this.stepHeld(dt); if (this.drag || this.fall) return; }
     // the world was rebuilt: keep standing on the same surface object (identities are kept),
     // or fall back to the nearest surface if ours went away
@@ -1051,7 +1055,7 @@ export class Cat {
       act: this.act, t: this.actT, gait: this.gait, rate: this.rate, turn: this.turnRate,
       vy: this.air ? -(this.air.vy + this.air.g * this.air.t) / e.L : 0, look, wiggle: this.wiggle, leftToCam,
       // (the entrance is played a little briskly, so the whole of it fits a first glance)
-      actRate: this.activity === "enter" ? (this.act === "stretch" ? 1.8 : this.act === "yawn" || this.act === "sit" ? 1.15 : undefined) : undefined,
+      actRate: this.activity === "enter" ? (this.act === "stretch" ? 2.4 : this.act === "yawn" ? 1.4 : this.act === "sit" ? 1.3 : undefined) : undefined,
       mood: e.time - this.crossAt < 3.5 ? "annoyed"
         : this.act === "crouch" ? "stalk"
         : this.act === "move" && (this.gait === "run" || this.gait === "chase_ball") ? "run"
@@ -1082,6 +1086,13 @@ export class Cat {
       this.activity = "play";
       this.job = this.userPlay();
     }
+    // a hand stroking it (moving over the coat, nothing pressed)
+    if (this.petAmt > 0.5 && e.time - this.petT < 0.3 && this.safe() && !this.forced && !this.held() && !this.ball.carried &&
+      !["pet", "follow", "summon", "dropped", "enter", "treats", "startle", "pose", "goto", "play", "yarn", "cursor", "zoom", "bunny", "carry", "bring"].includes(A)) {
+      this.lookAt = null; this.wiggle = 0;
+      this.activity = "pet";
+      this.job = this.petted();
+    }
     this.outFor = this.visible(p) ? 0 : this.outFor + this.dt;
     if (this.activity === "summon" || this.activity === "enter" && Math.abs(e.scrollY - this.enterAt) < 40) return;
     const sleepy = this.activity === "nap";
@@ -1098,6 +1109,35 @@ export class Cat {
     }
   }
 
+  /** strokes: how far a hand has lately moved over the coat without pressing (body lengths), and when last */
+  petAmt = 0;
+  petT = -99;
+  /** the pointer moved `d` px over the cat, no button down */
+  stroke(d: number) {
+    this.petAmt = Math.min(2.5, this.petAmt + d / this.env.L);
+    this.petT = this.env.time;
+  }
+  /** being petted: it stays where it is (asleep, it sleeps on), leans its head to the hand and purrs
+   *  for as long as the strokes go on; a slow blink of a pause after. Pressing still picks it up */
+  private *petted(): Gen {
+    const e = this.env, P = e.pointer;
+    const asleep = this.act === "sleep" || this.act === "loaf";
+    const act: Act = asleep ? this.act : "sit";
+    const gone = () => e.time - this.petT > 1.5;
+    this.halt();
+    let n = 0, long = false;
+    while (!gone()) {
+      if (!asleep) this.lookAt = { x: P.x, y: P.y };
+      if (n++ > 0 || asleep) this.emote(n % 4 === 3 ? "\u2665" : Math.random() < 0.7 ? "\u266a" : "~");
+      // a good long one: the tail comes round, it has settled in
+      if (!asleep && !long && n > 3) long = true;
+      if (!(yield* this.wait(rand(0.8, 1.3), long ? "sitwrap" : act, gone))) break;
+    }
+    this.lookAt = null;
+    if (!asleep) { this.emote("\u2026"); yield* this.wait(rand(0.9, 1.5), long ? "sitwrap" : "sit", () => e.time - this.petT < 0.2); }
+    this.cool.pet = 0;
+    return true;
+  }
   /** a click near the cat */
   poke(x: number, y: number) {
     const e = this.env, L = e.L;
@@ -1148,12 +1188,12 @@ export class Cat {
     }
     const nearPtr = P.inside && e.time - P.lastMove < 4 && Math.hypot(P.x - p.x, P.y - p.y) < L * 3.5 && !e.world.inText(P.x, P.y);
     const opts: [string, number, () => Gen][] = [
-      ["rest", 1.6, () => this.rest()],
-      ["groom", 0.5, () => this.groom()],
-      ["roam", 4, () => this.roam()],
-      ["zoom", e.calm ? 0 : 2, () => this.zoom()],
-      ["nap", sinceNap > 180 ? 1.5 : 0, () => this.nap()],
-      ["yarn", ballVis ? 8 : 0, () => this.yarn()],
+      ["rest", e.lazy ? 6 : 1.6, () => this.rest()],
+      ["groom", e.lazy ? 1.2 : 0.5, () => this.groom()],
+      ["roam", e.lazy ? 1.2 : 4, () => this.roam()],
+      ["zoom", e.calm || e.lazy ? 0 : 2, () => this.zoom()],
+      ["nap", sinceNap > (e.lazy ? 60 : 180) ? (e.lazy ? 3 : 1.5) : 0, () => this.nap()],
+      ["yarn", ballVis ? (e.lazy ? 3 : 8) : 0, () => this.yarn()],
       ["cursor", (pointerRest || nearPtr) && !e.calm ? 3.5 : 0, () => this.cursorPlay()],
       ["edge", this.onEdge() ? 3 : 0, () => this.sitBy()],
       // the reader is here but not playing: bring them the yarn
@@ -1581,6 +1621,7 @@ export class Cat {
   }
   /** the ball is on screen (clear of the header) */
   private ballSeen() {
+    if (this.ball.away) return false;
     const e = this.env, f = this.ball.pts(e.world).foot;
     return f.y - this.ball.r * 1.6 > e.scrollY + e.world.headerBottom && f.y < e.scrollY + e.H;
   }
