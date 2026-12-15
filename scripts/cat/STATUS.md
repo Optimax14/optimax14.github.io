@@ -78,6 +78,56 @@ Reference photos are private, in `~/.cache/yarncat-staging/ref/` (never copy int
 Rules: one heavy process at a time under `flock <scratchpad>/heavy.lock`, niced, headless (Vulkan).
 A second agent owns the GPU glyph path in engine.ts (`renderPass`, `toGlyphs`, frame budget, glyphgpu.ts).
 
+## "Freaks out when watched for a while" (Dec 13, late)
+
+Reproduced with `scripts/cat/capture/gpu/r.mjs` (headless Firefox 165 Hz, DPR 1.154, a reader on
+"/": wheel bursts, flings, 12-24 s idle stretches, 150 s; every frame: sprite, cat point, heading,
+the DRAWN facing (hips to neck, `anim.facing()`), clip, activity) and `ra.py` (signatures).
+
+1. **The cat spun round for a sixth of a second at rest.** `anim.ts` Spring was stepped with the
+   frame's dt in one explicit step. Resting ticks are 6 a second (dt up to 0.15 s), and springs with
+   damping d are unstable past dt = 2/d: the front-to-back mirror (Spring(60,14)), squash, ears,
+   tail swung wider every tick, and the mirror flipped the whole cat round and back (drawn facing
+   jumped by pi with the heading unchanged). Now substeps of <= 1/60 s. Drawn facing jumps in the
+   reader run: 6-9 -> 0.
+2. **Heading flips of pi in the telemetry** are the end of `turnAround`: the turnL/turnR clip ends
+   with its root yawed 180 deg and the heading takes it over in the same tick (no crossfade). Every
+   one in the owner's sessions r2ciyw/o29q9f/pxlxyz directly follows a turnL/turnR act; the DRAWN
+   facing is continuous across them (measured). Not a bug: `th` is bookkeeping.
+3. **Follow relocations.** Checked one by one: all happen out of sight (r2ciyw 40.67 s: sprite
+   bottom above the viewport top, under the fixed header). Two real problems fixed: the first
+   stride after a relocation used the resting tick's dt (0.15 s: 55-97 px in one step, into view);
+   `walkTo` now steps at most 0.05 s, and the out-of-sight branch yields before walking. And the
+   relocation is checked against where the cat is drawn (`pt()`, slab height and ears included),
+   pushed further out if any of it would show. o29q9f 12.93 s (sprite at 0,0 then a fresh cat) is
+   the engine being remounted (the dev server's hot reload), not the cat.
+4. **Entrance**: starts at 0.54 L outside the edge (was 0.48 L, 0.32 L for the peek: a head that
+   appeared in one frame); walks into view.
+5. **Scroll and tick-frame cost.** Owner's Firefox (r2ciyw): a refresh was missed after 51% of the
+   tick frames while moving (other frames 15-18%), so the tick's own output was the cost. Changes:
+   - Every browser draws straight into the renderer's canvas now (`direct`). Firefox read the
+     finished pixels back every tick (`readRenderTargetPixelsAsync`: PBO, fence polling, sync
+     getBufferSubData, putImageData on a 2D canvas). The reason for the readback (Firefox shows a
+     WebGL picture a frame late at times) no longer applies: while moving the picture's window
+     moves with the cat, so a late picture is in the same place. `cat-gpu=blit` keeps the old path.
+   - Thread strips are fixed to the document, only where the thread is; scrolling no longer
+     re-centres and redraws them.
+   - Scrolling alone no longer runs the cat at the full rate (the cat and thread are in the page).
+   - `layer.style.height` is only written when it changes.
+
+Reader run, headless Firefox (host shared with the owner's Firefox, so +-2 points of noise):
+
+| | before | after |
+|---|---|---|
+| drawn facing jumps > 0.6 rad/tick (stand poses, visible) | 6-9 | 0 |
+| sprite jumps > 12 px between two frames it is visible in | 7-9 (12-23 px: run steps at missed frames) | 3 (13-16 px, same) |
+| into-view first strides after a relocation | up to 97 px | none |
+| missed refreshes, all frames (no cat: 2.4%) | 7.9-12.0% | 3.4-5.7% |
+| missed refreshes while scrolling (no cat: 11.7%) | 31-33% | 21-28% |
+
+Quiet page (/about), 165 Hz, direct: 0.0% missed resting/walking/playing/dragging. Headless Firefox
+does not reproduce the owner's scale (51% after tick frames): the owner's re-test decides.
+
 ## 165 Hz stutter, model size, late loading (Dec 13)
 
 **Stutter (real Firefox 161, 165 Hz: every other vsync missed while the cat moves).** Reproduced

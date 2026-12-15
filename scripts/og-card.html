@@ -1,36 +1,23 @@
-<!doctype html>
-<!-- Source of client/public/og-card.png (1200x630 link-preview card). Render: open headless at 1200x630, screenshot. Facts from client/src/data/research.ts. -->
-<html><head><meta charset="utf-8"><style>
-@font-face{font-family:"Plex Mono";src:url(../client/public/fonts/plex-mono-400.woff2) format("woff2");font-weight:400}
-@font-face{font-family:"Plex Mono";src:url(../client/public/fonts/plex-mono-500.woff2) format("woff2");font-weight:500 700}
-@font-face{font-family:Inter;src:url(../client/public/fonts/inter-latin.woff2) format("woff2");font-weight:100 900}
-*{box-sizing:border-box;margin:0}
-html,body{width:1200px;height:630px;overflow:hidden}
-body{background:#f6f4ef;color:#17160f;font-family:Inter,sans-serif;position:relative}
-.frame{position:absolute;inset:0;padding:64px 72px;display:grid;grid-template-columns:1fr 330px;gap:56px}
-.kicker{font:500 19px "Plex Mono";letter-spacing:.08em;text-transform:uppercase;color:#6b675c}
-.kicker b{color:#c2410c;font-weight:500}
-h1{font:500 88px/1 "Plex Mono";letter-spacing:-.04em;margin:26px 0 26px}
-.lede{font:400 31px/1.35 Inter;color:#3b3931;max-width:640px;letter-spacing:-.01em}
-.lede em{font-style:normal;color:#c2410c}
-.foot{position:absolute;left:72px;right:72px;bottom:56px;display:flex;align-items:center;justify-content:space-between}
-.pill{display:inline-flex;align-items:center;gap:12px;font:500 20px "Plex Mono";color:#9a3412;background:rgba(255,107,44,.12);border:1.5px solid rgba(255,107,44,.35);border-radius:99px;padding:10px 20px}
-.dot{width:11px;height:11px;border-radius:50%;background:#ff6b2c}
-.url{font:400 21px "Plex Mono";color:#6b675c}
-.side{position:relative;margin-top:6px}
-.mat{position:absolute;right:0;top:0;width:300px;height:300px;border:1.5px solid #d8d4c8;background:#fff;overflow:hidden;border-radius:6px}
-.mat img{position:absolute;width:1140px;height:600px;left:-600px;top:-60px}
-.me{position:absolute;left:-22px;top:150px;width:210px;height:210px;border-radius:50%;object-fit:cover;object-position:50% 35%;border:6px solid #f6f4ef;box-shadow:0 0 0 1.5px #d8d4c8}
-.stats{list-style:none;padding:0;display:flex;gap:44px;margin-top:38px;font:400 17px "Plex Mono";color:#5d5b53}.stats li{display:flex;flex-direction:column;gap:4px;padding-left:16px;border-left:3px solid #ff6b2c}.stats b{color:#17160f;font:500 34px/1 "Plex Mono";letter-spacing:-.03em}
-.bar{position:absolute;left:0;top:0;width:100%;height:8px;background:#c2410c}
-</style></head><body><div class="bar"></div>
-<div class="frame"><div>
-<p class="kicker">Ph.D. student · <b>University of Florida</b> · GATAS Lab</p>
+<!-- Source of client/public/og-card.png (1200x630 link-preview card). Render: open headless at 1200x630 with file access, screenshot. -->
+<!doctype html><html><head><meta charset="utf-8"><style>
+@font-face{font-family:"Plex Mono";src:url(../client/public/fonts/plex-mono-400.woff2);font-weight:400}
+@font-face{font-family:"Plex Mono";src:url(../client/public/fonts/plex-mono-500.woff2);font-weight:500 700}
+@font-face{font-family:Inter;src:url(../client/public/fonts/inter-latin.woff2);font-weight:100 900}
+@font-face{font-family:Newsreader;src:url(../client/public/fonts/newsreader-latin.woff2);font-weight:200 800}
+@font-face{font-family:Newsreader;font-style:italic;src:url(../client/public/fonts/newsreader-italic-latin.woff2);font-weight:200 800}
+*{box-sizing:border-box;margin:0}html,body{width:1200px;height:630px;overflow:hidden}
+body{background:#0f0f11;color:#e8e6df;font-family:"Plex Mono";padding:80px 84px;position:relative}
+.p{font-size:22px;color:#7d7a70}.p b{color:#ff6b2c;font-weight:400}
+h1{font:500 84px/1 "Plex Mono";letter-spacing:-.04em;margin:22px 0 28px;color:#f4f2ea}
+.l{font-size:24px;line-height:1.7;color:#b9b5a9}.l span{color:#ff6b2c}
+.c{display:inline-block;width:14px;height:30px;background:#ff6b2c;vertical-align:-5px;margin-left:6px}
+.u{position:absolute;left:84px;bottom:70px;font-size:20px;color:#7d7a70}
+.m{position:absolute;right:84px;top:80px;width:300px;height:300px;overflow:hidden;opacity:.85;filter:invert(1) hue-rotate(180deg)}
+.m img{position:absolute;width:1140px;height:600px;left:-600px;top:-60px}
+</style></head><body>
+<p class="p"><b>~</b> $ whoami</p>
 <h1>Itay Kadosh</h1>
-<p class="lede"><em>GPU sparse solvers</em>, multi-agent control for large fleets, and robot perception.</p>
-<ul class="stats"><li><b>17–677×</b>fleet MPC speedup</li><li><b>3.3×</b>vs cuDSS refactorization</li><li><b>20k+</b>dataset downloads</li></ul>
-</div>
-<div class="side"><div class="mat"><img src="../client/public/media/sparsity.svg" alt=""></div><img class="me" src="../client/public/media/portrait.webp" alt=""></div>
-</div>
-<div class="foot"><span class="pill"><span class="dot"></span>Open to Summer 2027 research internships</span><span class="url">optimax14.github.io</span></div>
-</body></html>
+<p class="l"><span>›</span> Ph.D. student, University of Florida<br><span>›</span> GPU sparse solvers · fleet control · perception</p>
+<p class="p" style="margin-top:30px"><b>~</b> $ <span class="c"></span></p>
+<p class="u">optimax14.github.io</p>
+<div class="m"><img src="../client/public/media/sparsity.svg"></div></body></html>

@@ -62,6 +62,9 @@ export interface CatAnim {
   /** metres of the model, in body lengths */
   metres(m: number): number;
   setEyeGlow(v: number): void;
+  /** which way the body points on the ground plane, as drawn (hips to chest, after the last render;
+   *  radians, as the behaviour's heading). For measuring: a turn must not jump */
+  facing(): number;
   dispose(): void;
 }
 
@@ -97,8 +100,14 @@ class Spring {
   x = 0; v = 0;
   constructor(public k: number, public d: number) {}
   step(target: number, dt: number) {
-    this.v += ((target - this.x) * this.k - this.v * this.d) * dt;
-    this.x += this.v * dt;
+    // in steps of at most a 60th of a second: the poses are updated as seldom as 6 times a second
+    // when nothing moves, and a stiff spring stepped that coarsely does not settle but swings wider
+    // every step (the front-to-back mirror flipped the cat round and back like that)
+    const n = Math.min(12, Math.max(1, Math.ceil(dt * 60 - 1e-6) || 1)), h = dt / n;
+    for (let i = 0; i < n; i++) {
+      this.v += ((target - this.x) * this.k - this.v * this.d) * h;
+      this.x += this.v * h;
+    }
     return this.x;
   }
 }
@@ -584,6 +593,16 @@ class ClipAnim implements CatAnim {
     return (this.muzzleBone ?? this.object).getWorldPosition(out);
   }
   setEyeGlow() {}
+  private fa = new THREE.Vector3();
+  private fb = new THREE.Vector3();
+  facing() {
+    const c = this.scruffBone;
+    if (!this.hips || !c) return 0;
+    this.hips.getWorldPosition(this.fa);
+    c.getWorldPosition(this.fb);
+    // (the engine's world: x across the page, z into it; the behaviour's heading is atan2(dz, dx))
+    return Math.atan2(this.fb.z - this.fa.z, this.fb.x - this.fa.x);
+  }
   dispose() { this.mixer.stopAllAction(); }
 }
 

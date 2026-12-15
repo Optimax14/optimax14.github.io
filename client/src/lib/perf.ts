@@ -26,8 +26,10 @@ export function reportFrame(ms: number, who = "?", everyMs = 1000 / 60) {
   let m = meters.get(who);
   if (!m) meters.set(who, (m = { ema: 0, over: 0 }));
   m.ema = m.ema ? m.ema * 0.95 + ms * 0.05 : ms;
-  m.over = m.ema > everyMs * 0.6 ? m.over + 1 : 0;
-  if (m.over > 90 && level > 0) {
+  // budget: 60 % of the animation's interval, but never under 12 ms of script a frame, and
+  // held for ~4 s, so one heavy moment (or a deliberately heavy demo) doesn't slow the whole site
+  m.over = m.ema > Math.max(12, everyMs * 0.6) ? m.over + 1 : 0;
+  if (m.over > 240 && level > 0) {
     level--;
     meters.clear();
     try {

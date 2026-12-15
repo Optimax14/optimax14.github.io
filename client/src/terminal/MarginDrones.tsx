@@ -251,10 +251,10 @@ export default function MarginDrones() {
     const pacer = new Pacer();
     let unwake: (() => void) | null = null;
     const frame = (now: number) => {
-      // decoration: 30 fps while someone is around, a gentle 15 fps while they read, and
-      // asleep (no frames at all) after 90 s without input, until the next sign of life
+      // decoration: 60 fps while someone is around, 30 after 2 min without input, and
+      // asleep (no frames at all) after 5 min without input, until the next sign of life
       const idle = idleSeconds();
-      if (idle > 90) {
+      if (idle > 300) {
         raf = 0;
         unwake = onWake(() => {
           unwake = null;
@@ -264,7 +264,7 @@ export default function MarginDrones() {
         return;
       }
       raf = requestAnimationFrame(frame);
-      if (!visible || document.hidden || !pacer.tick(now, 1000 / (idle > 20 ? 15 : 30))) return;
+      if (!visible || document.hidden || !pacer.tick(now, 1000 / (idle > 120 ? 30 : 60))) return;
       const dt = Math.min(0.05, (now - last) / 1000);
       last = now;
       if (reduce) {
