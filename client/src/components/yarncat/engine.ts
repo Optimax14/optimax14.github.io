@@ -47,7 +47,8 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
   const jarC = document.createElement("canvas");
   const treatC = document.createElement("canvas");
   const xn = { band: 0, resize: 0, grow: 0, mask: 0, ball: 0 };
-  let xskip = ""; // (measuring, ?catprof: parts of a frame's work left out, to see what each costs)
+  let xskip = "";
+  const profOn = /[?&]catprof\b/.test(location.search); // (measuring, ?catprof: parts of a frame's work left out, to see what each costs)
   band.className = "yarn-band";
   catC.className = "yarn-sprite";
   ballC.className = "yarn-sprite";
@@ -196,14 +197,14 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
   cleanup.push(() => glC.remove());
   let gg: GlyphGpu | null = null;
   let gpu = false;
-  // Where the glyphs go. Chromium puts a WebGL canvas's new picture and the page's new layout on
-  // screen in the same frame, so there the renderer's canvas is the sprite itself. Firefox presents
-  // WebGL canvases on their own clock: the sprite's new place and its new picture would show a
-  // frame apart, a cat that jitters by a cell as it walks. Anywhere but Chromium the page pass is
-  // drawn into a target instead and its pixels are put on the 2D sprite in the same frame (one
-  // readback of finished pixels: no glyph work on the CPU). "cat-gpu" = "blit" / "direct" forces one.
+  // Where the glyphs go: the renderer's own canvas is the sprite, in every browser. (Firefox shows a
+  // WebGL canvas's new picture on its own clock, a frame after the page's new layout at times; that
+  // no longer shows: while the cat moves its picture is drawn in a window that moves with it, so a
+  // picture a frame late is the same picture in the same place with the last pose. Reading the
+  // finished pixels back for a 2D sprite instead, as was done there, waits on the GPU every tick.)
+  // "cat-gpu" = "blit" still does that; "0" draws the glyphs on the CPU.
   const gpuPref = (() => { try { return localStorage.getItem("cat-gpu"); } catch { return null; } })();
-  const blit = gpuPref === "blit" || (gpuPref !== "direct" && !/Chrome\//.test(navigator.userAgent));
+  const blit = gpuPref === "blit";
   let blitImg: ImageData | null = null, blitBuf = new Uint8Array(4), blitHas = false, blitNew = false;
   try {
     if (localStorage.getItem("cat-gpu") !== "0") { gg = makeGlyphGpu(renderer); gpu = gg.ok(); }
@@ -464,6 +465,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
   };
   const syncEnv = () => {
     env.lazy = perfLevel() <= 1;
+    env.drowsy = env.lazy || idleSeconds() > 120;
     env.W = W; env.H = H; env.scrollY = scrollY; env.scrollV = scrollV; env.L = L; env.time = time;
     pointer.x = pointer.sx;
     pointer.y = pointer.sy + scrollY;
@@ -471,51 +473,52 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
 
   /* ───────── the band: scenery and thread, in document space ───────── */
   let bandOn = true;
-  let bandTop = -1e9, bandH = 0, bandDirty = true, bandVersion = -1, threadDrawn = 0, threadN = 0, threadGrew = false;
-  /* The band is not one canvas but strips of it, a few dozen glyph rows each, cut on the rows of
-   * the lattice (a glyph never straddles two). A canvas that changes is handed to the compositor
-   * whole: one the size of the band, touched for a few new glyphs at the yarn's end, cost a missed
-   * refresh on a fast display every time (measured, Firefox at 165 Hz: one in three ticks while the
-   * yarn rolls); a strip is the size of the cat's sprite. Empty strips are not shown at all. */
+  let bandTop = -1e9, bandDirty = true, bandVersion = -1, threadDrawn = 0, threadN = 0, threadGrew = false;
+  /* The thread is drawn on strips of canvas fixed to the document, a few dozen glyph rows each,
+   * cut on the rows of the lattice (a glyph never straddles two), and only where the thread is.
+   * A canvas that changes is handed to the compositor whole: one band 1.8 viewports tall, touched for
+   * a few new glyphs at the yarn's end, cost a missed refresh on a fast display every time; and one
+   * that followed the view had to be drawn again every time the reader scrolled. Strips stay where
+   * they are: scrolling moves them for free, and only the strip the thread grows in is touched. */
   type Strip = { c: HTMLCanvasElement; x: CanvasRenderingContext2D; r0: number; r1: number; top: number; ink: boolean };
-  const strips: Strip[] = [];
-  let fadeI = -1; // the strip the slow re-drawing of the fading thread has got to (-1: not under way)
+  const strips = new Map<number, Strip>();
+  let fadeQ: Strip[] = []; // the strips still to redraw in this round of the thread's fading
+  let bandW = 0, bandDpr = 0, layerH = "";
+  const per = () => Math.max(8, Math.round(150 / ch));
+  const stripAt = (k: number) => {
+    let st = strips.get(k);
+    if (st) return st;
+    const c = document.createElement("canvas");
+    c.style.display = "none";
+    band.append(c);
+    st = { c, x: c.getContext("2d")!, r0: k * per(), r1: (k + 1) * per(), top: 0, ink: false };
+    st.top = Math.floor(st.r0 * ch * dpr) / dpr; // (on a device pixel)
+    const wpx = Math.ceil(W * dpr), hpx = Math.ceil((st.r1 * ch - st.top) * dpr) + 1;
+    c.width = wpx;
+    c.height = hpx;
+    c.style.width = wpx / dpr + "px";
+    c.style.height = hpx / dpr + "px";
+    c.style.maxWidth = "none";
+    c.style.transform = `translate3d(0,${st.top}px,0)`;
+    strips.set(k, st);
+    return st;
+  };
+  /** the strips (block indices) rows r0..r1 of the lattice touch */
+  const stripKeys = (r0: number, r1: number, into: Set<number>) => {
+    const p = per();
+    for (let k = Math.floor(Math.max(0, r0) / p); k <= Math.floor(Math.max(0, r1) / p); k++) into.add(k);
+  };
   const placeBand = () => {
     const docH = world.docH || document.documentElement.scrollHeight;
-    layer.style.height = docH + "px";
-    const want = Math.min(docH, Math.round(H * 1.8));
-    const inside = scrollY >= bandTop + H * 0.1 && scrollY + H <= bandTop + bandH - H * 0.1;
-    const atEnds = (bandTop <= 0 && scrollY < H * 0.1) || (bandTop + bandH >= docH - 1 && scrollY + H > bandTop + bandH - H * 0.1);
-    if (want === bandH && (inside || atEnds) && bandTop > -1e8) return false;
-    bandH = want;
+    const lh = docH + "px";
+    if (lh !== layerH) { layerH = lh; layer.style.height = lh; }
+    if (bandTop > -1e8 && bandW === W && bandDpr === dpr) return false;
+    // (a new size of page or of glyph: all of them again)
+    bandTop = 0; bandW = W; bandDpr = dpr;
+    for (const st of strips.values()) st.c.remove();
+    strips.clear();
+    fadeQ = [];
     xn.resize++;
-    bandTop = clamp(Math.round(scrollY - (want - H) / 2), 0, Math.max(0, docH - want));
-    const per = Math.max(8, Math.round(150 / ch));
-    const R0 = Math.floor(bandTop / ch), R1 = Math.ceil((bandTop + bandH) / ch), n = Math.max(1, Math.ceil((R1 - R0) / per));
-    while (strips.length < n) {
-      const c = document.createElement("canvas");
-      c.style.display = "none";
-      band.append(c);
-      strips.push({ c, x: c.getContext("2d")!, r0: 0, r1: 0, top: 0, ink: false });
-    }
-    while (strips.length > n) strips.pop()!.c.remove();
-    const wpx = Math.ceil(W * dpr);
-    strips.forEach((st, i) => {
-      st.r0 = R0 + i * per;
-      st.r1 = Math.min(R1, st.r0 + per);
-      st.top = Math.floor(st.r0 * ch * dpr) / dpr; // (on a device pixel)
-      const hpx = Math.ceil((st.r1 * ch - st.top) * dpr) + 1;
-      if (st.c.width !== wpx || st.c.height !== hpx) {
-        st.c.width = wpx;
-        st.c.height = hpx;
-        st.c.style.width = wpx / dpr + "px";
-        st.c.style.maxWidth = "none";
-        st.c.style.height = hpx / dpr + "px";
-        st.ink = false;
-      }
-      st.c.style.transform = `translate3d(0,${st.top}px,0)`;
-    });
-    fadeI = -1;
     return true;
   };
   const thread = () => {
@@ -554,21 +557,26 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     if (st.c.style.display !== d) st.c.style.display = d;
     return true;
   };
-  /** all of the thread, on every strip (the page changed under it) */
+  /** the rows of the lattice the thread's points from `from` on lie in (with a row to spare) */
+  const threadKeys = (from: number) => {
+    const t = thread(), ks = new Set<number>();
+    for (let i = Math.max(0, from - 1); i < t.length; i++) if (!Number.isNaN(t[i].y)) { const r = Math.floor(t[i].y / ch); stripKeys(r - 1, r + 1, ks); }
+    return ks;
+  };
+  /** all of the thread, on the strips it is in (the page changed under it); strips it has left go */
   const drawBand = () => {
     xn.band++;
-    for (const st of strips) drawStrip(st, 1);
+    const ks = threadKeys(1);
+    for (const [k, st] of strips) if (!ks.has(k)) { st.c.remove(); strips.delete(k); }
+    for (const k of ks) drawStrip(stripAt(k), 1);
     threadN = thread().length;
     threadDrawn = time;
-    fadeI = -1;
+    fadeQ = [];
   };
   /** the new end of the thread, on the strip (or two) it is in */
   const growBand = () => {
     const t = thread(), from = Math.max(2, Math.min(threadN, t.length) - 1);
-    let y0 = 1e9, y1 = -1e9;
-    for (let i = Math.max(0, from - 1); i < t.length; i++) if (!Number.isNaN(t[i].y)) { y0 = Math.min(y0, t[i].y); y1 = Math.max(y1, t[i].y); }
-    const ra = Math.floor(y0 / ch) - 1, rb = Math.floor(y1 / ch) + 1;
-    for (const st of strips) if (st.r1 > ra && st.r0 <= rb) drawStrip(st, from);
+    for (const k of threadKeys(from)) drawStrip(stripAt(k), from);
     threadN = t.length;
   };
   /** the thread, in glyphs on the page's glyph lattice: strokes that follow the way it runs, one
@@ -983,7 +991,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
   const prof = {
     sim: 0, gl: 0, glyph: 0, band: 0, frames: 0, worst: 0, faded: 0, cells: 0,
     // for measuring and comparing the two paths on a production build (?catprof)
-    act: "", busy: false, freeze: false, ticks: 0, skip: (v: string) => { xskip = v; }, n: xn, gpu: () => gpu, blit: () => gpu && blit, setGpu: (on: boolean) => setGpu(on),
+    act: "", busy: false, freeze: false, ticks: 0, skip: (v: string) => { xskip = v; }, n: xn, face: 0, clip: "", th: () => cat.th, activity: () => cat.activity, gait: () => cat.gait, gpu: () => gpu, blit: () => gpu && blit, setGpu: (on: boolean) => setGpu(on),
     force: (name: string, arg = 0) => { cat.force(name, arg); wake(); }, at: () => cat.pt(),
     snap: () => catPass.snap, disp: () => dispMs, ground: () => cat.ground(), held: () => cat.held(), ballAt: () => ball.pts(world).c,
   };
@@ -1018,7 +1026,8 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
   let movedAt = { x: 0, y: 0 }, tickAt = 0;
   const snapX = (v: number) => Math.round(Math.round(v / cw) * cw * dpr) / dpr;
   const snapY = (v: number) => Math.round(Math.round(v / ch) * ch * dpr) / dpr;
-  const sleepy = new Set(["sleep", "loaf", "knead"]);
+  const sleepy = new Set(["sleep", "loaf"]);
+  let drowsyCheck = 0;
   // Below the full rate the next frame is not asked of the browser at every refresh (each one is a
   // main-thread frame of its own, cat or no cat) but when it is due; anything the reader does
   // (lib/idle) or the page asks of the cat ends the wait at once.
@@ -1039,10 +1048,20 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
   const frame = (now: number) => {
     if (document.hidden) { raf = requestAnimationFrame(frame); last = now; return; }
     const busy = dragId >= 0 || ballDrag >= 0 || ball.held || ball.speed > 0.02 || !ball.onSurface || jar.state !== "away" || treat.state !== "none"
-      || parts.length > 0 || cat.air || cat.held() || !restful.has(cat.act) || Math.abs(scrollY - lastScroll) > 0.5;
+      || parts.length > 0 || cat.air || cat.held() || !restful.has(cat.act);
+    // (the reader scrolling is not by itself a reason for the full rate: the cat and its thread are in
+    // the page and go with it for nothing, and a cat that has to come after the reader is moving)
     const idle = idleSeconds();
     // (a struggling machine, lib/perf level 1: half the rate while busy)
-    const fps = busy ? (idle > 60 ? 24 : perfLevel() <= 1 ? 30 : 60) : idle > 20 || sleepy.has(cat.act) ? 2 : 6;
+    // Never a choppy cat: whenever the page has slowed down (no input for 2 min, or a struggling
+    // machine) it goes and curls up to sleep (at a smooth 60 on the way), and a sleeping cat barely
+    // moves, so its low rate doesn't show.
+    if (now - drowsyCheck > 1000) {
+      drowsyCheck = now;
+      const user = dragId >= 0 || ballDrag >= 0 || ball.held || cat.held() || cat.air || jar.state !== "away" || treat.state !== "none";
+      if ((perfLevel() <= 1 || idle > 120) && !user && cat.activity !== "nap" && cat.activity !== "enter" && cat.activity !== "dropped") cat.force("nap");
+    }
+    const fps = busy ? (perfLevel() <= 1 && !(dragId >= 0 || ball.held) ? 30 : 60) : sleepy.has(cat.act) ? 15 : 30;
     prof.busy = !!busy;
     prof.act = cat.act;
     // Pacing. While anything moves the cat runs on the browser's frames, at most `fps` times a
@@ -1052,7 +1071,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     const dRaf = now - prevRaf;
     prevRaf = now;
     if (dRaf > 1 && dRaf < 60) dispMs += (dRaf - dispMs) * (dRaf < dispMs ? 0.3 : 0.03); // (dropped frames barely count)
-    if (busy) {
+    if (fps >= 30) { // (smooth rates run on the display's frames; only the slow resting rates use a timer)
       raf = requestAnimationFrame(frame);
       const k = Math.max(1, Math.ceil(1000 / fps / dispMs - 0.3));
       // (and never later than it is due: a display that is itself dropping frames is not a fast one)
@@ -1134,12 +1153,18 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
     if (xskip.includes("band")) { /* nothing */ }
     else if (bandDirty && time - threadDrawn > 0.12) { drawBand(); bandDirty = false; threadGrew = false; }
     else {
-      // (the fading: a strip a tick, the round of them every second or so; never two strips in a tick)
-      if (fadeI < 0 && time - threadDrawn > 1.2 && (fading || thr.length !== threadN)) { fadeI = 0; threadDrawn = time; }
+      // (the fading: a strip a tick, the round of them every second or so; never two strips in a
+      // tick. A strip the thread has gone from entirely is cleared once and then let go)
+      if (!fadeQ.length && time - threadDrawn > 1.2 && (fading || thr.length !== threadN)) { fadeQ = [...strips.values()]; threadDrawn = time; }
       if (threadGrew) { threadGrew = false; xn.grow++; growBand(); }
-      else if (fadeI >= 0) {
-        while (fadeI < strips.length && !drawStrip(strips[fadeI++], 1)) { /* an empty one: the next */ }
-        if (fadeI >= strips.length) fadeI = -1;
+      else {
+        while (fadeQ.length) {
+          const st = fadeQ.shift()!;
+          if (!strips.has(Math.floor(st.r0 / per())) || strips.get(Math.floor(st.r0 / per())) !== st) continue;
+          const drew = drawStrip(st, 1);
+          if (!st.ink) { st.c.remove(); strips.delete(Math.floor(st.r0 / per())); }
+          if (drew) break;
+        }
       }
     }
     const t2 = performance.now();
@@ -1165,6 +1190,7 @@ export function startYarnCat(layer: HTMLElement, getPath: () => string, calm: bo
       const ox = moving ? cp.x - sw / 2 : snapX(cp.x - sw / 2), oyRaw = cp.y - shh * (up + (0.56 - up) * cat.lifted()), oy = moving ? oyRaw : snapY(oyRaw);
       const fade = cat.held() ? 1 : 0.94;
       if (!xskip.includes("render")) renderPass(catPass, cp.x, cp.y, ox, oy, fade, "cat", sync);
+      if (profOn) { prof.face = anim.facing(); const c = anim.clipTime(); prof.clip = c.name + "@" + c.t.toFixed(2); }
       lastRender = time;
     }
     const bp = ball.pts(world);

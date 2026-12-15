@@ -28,6 +28,10 @@ const gtag = (): Gtag | undefined =>
     : (window as Window & { gtag?: Gtag }).gtag;
 
 const REF_KEY = "visit_ref";
+// short tags for links people post: optimax14.github.io/?ref=li
+const ALIAS: Record<string, string> = { li: "linkedin", in: "linkedin", gh: "github", tw: "x", twitter: "x", dc: "discord", ig: "instagram" };
+// these are social sites (GA4 medium "social"); any other ref is a job application
+const SOCIAL = new Set(["linkedin", "github", "x", "discord", "instagram", "facebook", "reddit", "bluesky", "mastodon", "youtube"]);
 let ref: string | null = null;
 
 export function visitRef(): string | null {
@@ -36,6 +40,7 @@ export function visitRef(): string | null {
   const fromUrl = params.get("ref") || params.get("utm_source");
   if (fromUrl) {
     ref = fromUrl.toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 40);
+    ref = ALIAS[ref] ?? ref;
     try {
       sessionStorage.setItem(REF_KEY, ref);
     } catch {}
@@ -59,7 +64,7 @@ function pageLocation() {
   if (r && !url.searchParams.has("utm_source")) {
     url.searchParams.delete("ref");
     url.searchParams.set("utm_source", r);
-    url.searchParams.set("utm_medium", "application");
+    url.searchParams.set("utm_medium", SOCIAL.has(r) ? "social" : "application");
   }
   return url.toString();
 }

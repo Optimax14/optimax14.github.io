@@ -142,31 +142,58 @@ export class Pane {
     }
     ctx.font = `${this.fontSize}px ${FONT_FAMILY}`;
     ctx.textBaseline = "middle";
-    let last = "";
+    // Grouped by color: setting fillStyle parses a CSS color, and one fillText per cell is
+    // thousands of calls a frame (slow in Firefox especially). So: one fillStyle per color,
+    // dots as one path per color, and runs of same-colored ASCII drawn as one string
+    // (the font is monospaced, so a run lands exactly on its cells).
     const dw = cw / 2,
       dh = ch / 4,
       r = Math.min(dw, dh) * 0.42;
-    for (let y = 0; y < rows; y++)
-      for (let x = 0; x < cols; x++) {
-        const i = y * cols + x;
-        const m = this.dots[i];
+    const { chars, colors, dots, dotColors } = this;
+    const dotBy = new Map<string, number[]>();
+    const textBy = new Map<string, (string | number)[]>();
+    for (let y = 0; y < rows; y++) {
+      const row = y * cols;
+      let x = 0;
+      while (x < cols) {
+        const i = row + x;
+        const m = dots[i];
         if (m) {
-          const col = light ? this.adapt(this.dotColors[i]) : this.dotColors[i];
-          if (col !== last) ctx.fillStyle = last = col;
-          for (let b = 0; b < 8; b++)
-            if (m & (1 << b)) {
-              const sx = x * cw + (b & 1) * dw + dw / 2,
-                sy = y * ch + (b >> 1) * dh + dh / 2;
-              ctx.fillRect(sx - r, sy - r, r * 2, r * 2);
-            }
+          const col = light ? this.adapt(dotColors[i]) : dotColors[i];
+          let l = dotBy.get(col);
+          if (!l) dotBy.set(col, (l = []));
+          for (let b = 0; b < 8; b++) if (m & (1 << b)) l.push(x * cw + (b & 1) * dw + dw / 2 - r, y * ch + (b >> 1) * dh + dh / 2 - r);
         }
-        const c = this.chars[i];
-        if (c !== " ") {
-          const col = light ? this.adapt(this.colors[i]) : this.colors[i];
-          if (col !== last) ctx.fillStyle = last = col;
-          ctx.fillText(c, x * cw, y * ch + ch / 2);
-        }
+        const c = chars[i];
+        if (c === " ") { x++; continue; }
+        const raw = colors[i];
+        let run = c, e = x + 1;
+        if (c.charCodeAt(0) < 127)
+          while (e < cols) {
+            const j = row + e, d = chars[j];
+            if (d === " " || colors[j] !== raw || d.charCodeAt(0) >= 127) break;
+            if (dots[j]) break; // keep dot cells on the slow path so they are collected above
+            run += d;
+            e++;
+          }
+        const col = light ? this.adapt(raw) : raw;
+        let l = textBy.get(col);
+        if (!l) textBy.set(col, (l = []));
+        l.push(run, x * cw, y * ch + ch / 2);
+        x = e;
       }
+    }
+    const d2 = r * 2;
+    for (const [col, l] of dotBy) {
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      for (let k = 0; k < l.length; k += 2) ctx.rect(l[k], l[k + 1], d2, d2);
+      ctx.fill();
+    }
+    for (const [col, l] of textBy) {
+      ctx.fillStyle = col;
+      for (let k = 0; k < l.length; k += 3) ctx.fillText(l[k] as string, l[k + 1] as number, l[k + 2] as number);
+    }
     this.bg = bgWas;
   }
 }

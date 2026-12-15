@@ -44,6 +44,8 @@ export type Env = {
   calm: boolean;
   /** a machine that is struggling (lib/perf level 1): more sitting and sleeping, fewer long runs */
   lazy?: boolean;
+  /** the page has slowed down (no input for a while, or a struggling machine): sleep rather than move choppily */
+  drowsy?: boolean;
   time: number;
   /** seconds the skeleton still needs to finish its current one-shot clips */
   clipLeft: () => number;
@@ -870,14 +872,14 @@ export class Cat {
     const side = c ? (c === l ? -1 : 1) : this.x < e.W / 2 ? -1 : 1;
     const to = c ? c.sp : { x: this.x, z: this.z, th: this.th as number | null };
     this.z = to.z; this.th = side < 0 ? 0 : Math.PI;
-    this.x = side < 0 ? -L * 0.48 : e.W + L * 0.48;
+    this.x = side < 0 ? -L * 0.54 : e.W + L * 0.54; // (all of it out of sight, nose and all: it walks into view)
     this.rate = 0;
     const low = () => { const p = this.pt(); this.lookAt = { x: p.x - side * L, y: p.y + L * 0.25 }; return false; };
     const user = () => (P.inside ? { x: P.x, y: P.y } : { x: e.W / 2, y: e.scrollY + e.H * 0.4 });
     if (v === 3) {
       // a look round the edge first: head and shoulders, no more
-      this.x = side < 0 ? -L * 0.32 : e.W + L * 0.32; // (a step from showing: the whole of it must fit a first glance)
-      yield* this.walkTo(side < 0 ? -L * 0.12 : e.W + L * 0.12, this.z, { gait: "walk", stop: L * 0.03, maxT: 0.8 });
+      // (from out of sight: a head that appears in one frame is a head that jumped)
+      yield* this.walkTo(side < 0 ? -L * 0.12 : e.W + L * 0.12, this.z, { gait: "walk", stop: L * 0.03, maxT: 1.8 });
       this.lookAt = user();
       yield* this.wait(0.45, "idle");
     }
@@ -1186,6 +1188,7 @@ export class Cat {
       this.activity = "treats";
       return this.treats();
     }
+    if (e.drowsy) { this.activity = "nap"; return this.nap(); }
     const nearPtr = P.inside && e.time - P.lastMove < 4 && Math.hypot(P.x - p.x, P.y - p.y) < L * 3.5 && !e.world.inText(P.x, P.y);
     const opts: [string, number, () => Gen][] = [
       ["rest", e.lazy ? 6 : 1.6, () => this.rest()],
@@ -1332,25 +1335,28 @@ export class Cat {
       const brake = Math.sqrt(2 * 2.2 * L * Math.max(0, d - stop)) / v1;
       const curve = Math.max(0.35, Math.cos(Math.min(Math.PI / 2, Math.abs(diff))));
       const target = Math.min(1, brake, curve);
-      const acc = ((o.urgent ? 6 : 3.2) * L / v1) * this.dt; // rate change per frame (accel 2.5 L/s^2)
+      // (a step never longer than a 20th of a second, though the frame may have come after a long
+      // wait: a cat that sat still at a few frames a second and now sets off must not leap)
+      const dt = Math.min(this.dt, 0.05);
+      const acc = ((o.urgent ? 6 : 3.2) * L / v1) * dt; // rate change per frame (accel 2.5 L/s^2)
       this.rate = clamp(target, this.rate - acc * 1.6, this.rate + acc);
       this.rate = Math.max(this.rate, 0.25);
       const v = v1 * this.rate;
       // steer: turning circle of 0.3 body lengths
       const maxW = v / (L * 0.3);
-      const dth = clamp(diff, -maxW * this.dt, maxW * this.dt);
+      const dth = clamp(diff, -maxW * dt, maxW * dt);
       this.th = wrap(this.th + dth);
-      this.turnRate = dth / this.dt;
+      this.turnRate = dth / dt;
       diff -= dth;
-      let nx = this.x + Math.cos(this.th) * v * this.dt, nz = this.z + Math.sin(this.th) * v * this.dt;
-      this.pinT = Math.max(0, this.pinT - this.dt * 0.5);
+      let nx = this.x + Math.cos(this.th) * v * dt, nz = this.z + Math.sin(this.th) * v * dt;
+      this.pinT = Math.max(0, this.pinT - dt * 0.5);
       if (!o.urgent && this.pinT < 0.35 && w.slabAt(nx, nz) && !w.slabAt(this.x, this.z) && !w.slabAt(tx, tz)) {
         // a card or a picture in the way: along its edge rather than in behind it
         // (unless that gets it nowhere: then behind it goes, and quickly)
         if (!w.slabAt(nx, this.z)) nz = this.z;
         else if (!w.slabAt(this.x, nz)) nx = this.x;
         else { nx = this.x; nz = this.z; }
-        if (Math.hypot(nx - this.x, nz - this.z) < v * this.dt * 0.4) this.pinT += this.dt * 1.5;
+        if (Math.hypot(nx - this.x, nz - this.z) < v * dt * 0.4) this.pinT += dt * 1.5;
       }
       this.x = nx;
       this.z = nz;
@@ -2114,7 +2120,8 @@ export class Cat {
     let sp: { x: number; z: number; th: number } | null = null, spAt = -9, moved = false;
     const good = () => !!sp && this.visible(w.project(w.surfAt(sp.x, sp.z), sp.x, sp.z));
     for (let t0 = e.time; e.time - t0 < 30;) {
-      const p = this.pt(), out = this.behind({ x: p.x, y: this.air ? p.y : this.z * w.sinE, k: 1 }), above = p.y < e.scrollY + e.H * 0.5;
+      // (where it is drawn: on a card it stands higher on the page than its spot on the desk)
+      const p = this.pt(), out = this.behind({ x: p.x, y: p.y, k: 1 }), above = p.y < e.scrollY + e.H * 0.5;
       const edge = w.deskZ(above ? e.scrollY - L * 0.2 : e.scrollY + e.H + L * 0.6);
       if (!good() && e.time - spAt > 0.2) {
         spAt = e.time;
@@ -2130,9 +2137,22 @@ export class Cat {
         this.s = w.surfAt(this.x, this.z);
         // (on a slab it stands higher on the page: start as much further out)
         if (this.s.h) { this.z = clamp(edge + (this.s.h * w.cosE) / w.sinE, w.desk!.z0, w.desk!.z1); this.s = w.surfAt(this.x, this.z); }
+        // and none of it showing where it now is, ears and all (it is about to run into view: a cat
+        // that appears where another stood a frame ago has jumped)
+        for (let i = 0; i < 4; i++) {
+          const q = this.pt();
+          const short = above ? q.y + L * 0.15 - (e.scrollY + w.headerBottom) : e.scrollY + e.H - (q.y - L * 0.6 * q.k);
+          if (short <= 0.5) break;
+          this.z = clamp(this.z + (above ? -short - 2 : short + 2) / w.sinE, w.desk!.z0, w.desk!.z1);
+          this.s = w.surfAt(this.x, this.z);
+        }
         this.th = above ? Math.PI / 2 : -Math.PI / 2;
         if (!e.calm) { this.gait = "run"; this.rate = Math.max(this.rate, 0.85); }
         this.setAct("move");
+        // (and the first stride on the next frame, not in this one: this one may have come after a
+        // long wait, and a stride that long would carry it into view in one step)
+        yield;
+        continue;
       }
       if (sp && good()) {
         const far = Math.hypot(sp.x - this.x, sp.z - this.z) > L * 0.9;

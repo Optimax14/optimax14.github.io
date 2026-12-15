@@ -3420,7 +3420,7 @@ html:not([data-theme="dark"]) .plain-site .ps-sep { color: #78716c; }   /* 2.52 
   .site-footer ul a:not(.footer-icon-link),
   .footer-mail,
   .paper-list h3 a {
-    padding: 13px 10px;
+    padding: 14px 10px;
     margin: 0 -10px;
   }
   .site-header :is(.nav-links a, .home-link, .theme-toggle, .mode-toggle button),
@@ -3465,6 +3465,6 @@ html:not([data-theme="dark"]) .plain-site .ps-sep { color: #78716c; }   /* 2.52 
 /* phones and tablets: running text at least 14 px */
 @media (max-width: 760px), (pointer: coarse) {
   html .plain-site :is(.ps-legend, .ps-note),
-  html :is(.result-line, .rs-venue, .t-row-text) { font-size: 14px; }
+  html[data-mode] :is(.result-line, .rs-venue, .t-row-text) { font-size: 14px; }
 }
 /* ==== end a11y/mobile/lightbox pass ==== */

@@ -50,9 +50,10 @@ export default function DemoPane({ demo, active, onKey }: { demo: Demo; active: 
     let raf = 0,
       last = performance.now(),
       unwake: (() => boolean) | null = null;
-    // full rate while someone is around; after 20 s idle, 12 fps; after 60 s, stop until they move.
-    // A demo that just started counts as activity.
-    const IDLE_SLOW = 20, IDLE_STOP = 60;
+    // full rate while it is on screen (watching without touching the mouse is still watching);
+    // after 2 min with no input, 30 fps; after 5 min, stop until they move. Off screen or in a
+    // hidden tab it does no work at all. A demo that just started counts as activity.
+    const IDLE_SLOW = 120, IDLE_STOP = 300;
     const pacer = new Pacer();
     poke();
     const loop = (t: number) => {
@@ -65,9 +66,8 @@ export default function DemoPane({ demo, active, onKey }: { demo: Demo; active: 
         });
         return;
       }
-      // ASCII at 30 fps reads the same as 60 and costs half; full rate only while dragging in it
-      // 30 fps reads the same as 60 for ASCII and costs half; 60 while dragging in it
-      const target = idle > IDLE_SLOW ? 1000 / 12 : holding.current && perfLevel() === 2 ? 1000 / 60 : perfLevel() === 0 ? 1000 / 20 : 1000 / 30;
+      const lvl = perfLevel();
+      const target = idle > IDLE_SLOW || lvl === 1 ? 1000 / 30 : lvl === 0 ? 1000 / 20 : 1000 / 60;
       if (!pacer.tick(t, target)) {
         raf = requestAnimationFrame(loop);
         return;
