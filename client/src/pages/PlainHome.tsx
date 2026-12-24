@@ -350,7 +350,7 @@ export default function PlainHome({ hero }: { hero?: ReactNode }) {
           {updates.map(u => (
             <li key={u.text}>
               <span className="mono when">{u.date}</span>
-              <Link href={u.href}>{u.text}</Link>
+              {/^https?:/.test(u.href) ? <a href={u.href} target="_blank" rel="noreferrer">{u.text}</a> : <Link href={u.href}>{u.text}</Link>}
             </li>
           ))}
         </ol>

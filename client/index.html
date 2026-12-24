@@ -98,7 +98,23 @@
         dataLayer.push(arguments);
       }
       gtag("js", new Date());
-      gtag("config", "G-GY800PP8MD", { send_page_view: false });
+      // ?ref=li style tags become GA4 campaign fields on EVERY event from the first one,
+      // so the session is attributed no matter which event reaches GA first
+      var cfg = { send_page_view: false };
+      try {
+        var q = new URLSearchParams(location.search), r = q.get("ref");
+        if (r && !q.get("utm_source")) {
+          r = r.toLowerCase().replace(/[^a-z0-9._-]/g, "").slice(0, 40);
+          r = { li: "linkedin", in: "linkedin", gh: "github", tw: "x", twitter: "x", dc: "discord", ig: "instagram" }[r] || r;
+          var social = /^(linkedin|github|x|discord|instagram|facebook|reddit|bluesky|mastodon|youtube)$/.test(r);
+          var u = new URL(location.href);
+          u.searchParams.delete("ref");
+          u.searchParams.set("utm_source", r);
+          u.searchParams.set("utm_medium", social ? "social" : "application");
+          cfg.page_location = u.toString();
+        }
+      } catch (e) {}
+      gtag("config", "G-GY800PP8MD", cfg);
     </script>
   </head>
   <body>

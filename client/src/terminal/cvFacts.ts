@@ -14,7 +14,7 @@ export const cvFacts: { section: string; text: string }[] = [
   },
   {
     "section": "Research Software",
-    "text": "emendo — Dynamic Sparse Cholesky Factorization (2026–present) Co-developed in-place sparse rank-one and rank-k factor modifications on GPUs, with numerical stability analysis and certification. CUDA C++ and C/OpenMP backends; manuscript reports 3.3× acceleration over cuDSS refactorization on a sliding-window regression workload on B200. Release pending. PATHPACK.jl — Algebraic Path Solvers (2026–present) Co-developed sparse LU-based shortest-path and maximum-capacity path solvers over semirings. Julia/CUDA.jl CPU–GPU implementation; submitted study reports 3.1× geometric-mean speedup over ROME on its graph suite on B200 and 95× over Fast-APSP on its test graphs using eight GPUs. CliqueTrees.jl — Sparse Matrix O"
+    "text": "emendo — Dynamic Sparse Cholesky Factorization (2026–present) Co-developed in-place sparse rank-one and rank-k factor modifications on GPUs, with numerical stability analysis and certification. CUDA C++ and C/OpenMP backends; manuscript reports 3.3× acceleration over cuDSS refactorization on a sliding-window regression workload on B200. Release pending. PATHPACK.jl — Algebraic Path Solvers (2026–present) Co-developed sparse LU-based shortest-path and maximum-capacity path solvers over semirings. Julia/CUDA.jl CPU–GPU implementation (IPDPS 2027); the paper reports 3.1× geometric-mean speedup over ROME on its graph suite on B200 and 95× over Fast-APSP on its test graphs using eight GPUs. CliqueTrees.jl — Sparse Matrix O"
   },
   {
     "section": "Research Software",

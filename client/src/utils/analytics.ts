@@ -240,10 +240,13 @@ export function trackPageView(path: string, title: string) {
   watchSections();
   const r = visitRef();
   if (r) gtag()?.("set", "user_properties", { ref: r });
+  const loc = pageLocation();
+  // later events (scrolls, clicks, demos) belong to this page, not the landing page
+  gtag()?.("set", { page_location: loc, page_title: title });
   trackEvent("page_view", {
     page_path: path,
     page_title: title,
-    page_location: pageLocation(),
+    page_location: loc,
   });
 }
 

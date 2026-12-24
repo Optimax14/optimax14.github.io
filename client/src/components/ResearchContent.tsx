@@ -8,7 +8,8 @@ import {
   type ResearchRecord,
 } from "@/data/research";
 
-const isExternal = (href: string) => /^(https?:|mailto:)/.test(href);
+// external sites and files (PDFs etc.) are real links: the in-site router would show "Nothing here"
+const isExternal = (href: string) => /^(https?:|mailto:)/.test(href) || /\.[a-z0-9]{2,4}$/i.test(href);
 
 /** Links as a plain bracketed list: [arXiv] [code] [dataset]. */
 export function ResourceLinks({ links }: { links: ResearchLink[] }) {
@@ -17,7 +18,7 @@ export function ResourceLinks({ links }: { links: ResearchLink[] }) {
     <span className="resource-links">
       {links.map(link =>
         isExternal(link.href) ? (
-          <a key={link.href} href={link.href}>
+          <a key={link.href} href={link.href} {...(/\.pdf$/i.test(link.href) ? { target: "_blank", rel: "noreferrer" } : {})}>
             {link.label.toLowerCase()}
           </a>
         ) : (

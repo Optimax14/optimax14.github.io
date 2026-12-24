@@ -104,12 +104,12 @@ export const cvPublicationGroups: {
   {
     title: "Publications and preprints",
     statuses: [PublicationStatus.Accepted, PublicationStatus.Preprint],
-    order: ["rpx", "autox-semmap"],
+    order: ["pathpack", "rpx", "autox-semmap"],
   },
   {
     title: "Manuscripts under review",
     statuses: [PublicationStatus.UnderReview],
-    order: ["formation-mpc", "cellular-sheaves", "pathpack", "intelx", "mental-fatigue"],
+    order: ["formation-mpc", "cellular-sheaves", "intelx", "mental-fatigue"],
   },
   {
     title: "Manuscripts in preparation",
@@ -132,7 +132,7 @@ export const cvSoftware: CvEntry[] = [
     org: "Algebraic Path Solvers",
     meta: "2026 – present",
     lines: [
-      "Co-developed sparse LU-based shortest-path and maximum-capacity path solvers over semirings. Julia/CUDA.jl CPU–GPU implementation; submitted study reports 3.1× geometric-mean speedup over ROME on its graph suite on B200 and 95× over Fast-APSP on its test graphs using eight GPUs.",
+      "Co-developed sparse LU-based shortest-path and maximum-capacity path solvers over semirings. Julia/CUDA.jl CPU–GPU implementation (IPDPS 2027); the paper reports 3.1× geometric-mean speedup over ROME on its graph suite on B200 and 95× over Fast-APSP on its test graphs using eight GPUs.",
     ],
     links: [
       { label: "Code", href: "https://github.com/AlgebraicJulia/PATHPACK.jl" },

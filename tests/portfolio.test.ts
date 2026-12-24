@@ -29,6 +29,7 @@ describe("Research content integrity", () => {
   it("matches the CV's nine papers and statuses", () => {
     expect(research).toHaveLength(9);
     expect(research.filter(r => r.status === PublicationStatus.Accepted).map(r => r.slug)).toEqual([
+      "pathpack",
       "autox-semmap",
     ]);
     expect(research.find(r => r.slug === "rpx")!.status).toBe(PublicationStatus.Preprint);

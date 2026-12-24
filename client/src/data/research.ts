@@ -205,16 +205,16 @@ export const research: ResearchRecord[] = [
     shortTitle: "PATHPACK.jl",
     title: "Direct Solution of Algebraic Path Problems",
     authors: authors("Richard Samuelson", "Itay Kadosh", "James P. Fairbanks"),
-    status: PublicationStatus.UnderReview,
-    venue: "Submitted to IEEE IPDPS 2027",
+    status: PublicationStatus.Accepted,
+    venue: "IEEE IPDPS 2027",
     year: 2026,
     summary:
       "Sparse LU-style direct methods over semirings solve shortest-path, widest-path and reachability problems, with a Julia/CUDA.jl implementation for CPUs and NVIDIA GPUs.",
     detail:
-      "The submitted study reports a 3.1× geometric-mean speedup over ROME on its graph suite on a B200, and 95× over Fast-APSP on its test graphs using eight GPUs.",
+      "The paper reports a 3.1× geometric-mean speedup over ROME on its graph suite on a B200, and 95× over Fast-APSP on its test graphs using eight GPUs.",
     highlight: { value: "95×", label: "over Fast-APSP on 8 GPUs" },
     links: [
-      { label: "PDF", href: "/papers/samuelson-direct-solution-algebraic-path.pdf" },
+      { label: "arXiv", href: "https://arxiv.org/abs/2612.32549" },
       { label: "Code", href: "https://github.com/AlgebraicJulia/PATHPACK.jl" },
       {
         label: "Docs",
@@ -434,6 +434,11 @@ export const projects = [
 export const updates = [
   {
     date: "Dec 2026",
+    text: "Direct Solution of Algebraic Path Problems (PATHPACK.jl) accepted at IEEE IPDPS 2027; preprint on arXiv.",
+    href: "https://arxiv.org/abs/2612.32549",
+  },
+  {
+    date: "Dec 2026",
     text: "Large-fleet formation MPC with certified team reduction submitted to ECC 2027.",
     href: "/research#formation-mpc",
   },
@@ -444,7 +449,7 @@ export const updates = [
   },
   {
     date: "Fall 2026",
-    text: "Algebraic path problems (PATHPACK.jl) submitted to IPDPS 2027; IntelX and RPX to ICRA 2027; sheaf-based coordination to ACC 2027.",
+    text: "IntelX and RPX submitted to ICRA 2027; sheaf-based coordination to ACC 2027.",
     href: "/publications",
   },
   {

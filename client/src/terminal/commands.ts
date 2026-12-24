@@ -70,7 +70,7 @@ export const projects: Project[] = [
     one: "path problems as sparse LU over semirings",
     body: [
       "Shortest-path and maximum-capacity path solvers over semirings, in Julia/CUDA.jl.",
-      "3.1× geometric mean over ROME on a B200; 95× over Fast-APSP on eight GPUs. Submitted to IPDPS 2027.",
+      "3.1× geometric mean over ROME on a B200; 95× over Fast-APSP on eight GPUs. Accepted at IPDPS 2027.",
     ],
     demo: "paths",
     links: [
