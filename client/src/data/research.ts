@@ -214,7 +214,7 @@ export const research: ResearchRecord[] = [
       "The paper reports a 3.1× geometric-mean speedup over ROME on its graph suite on a B200, and 95× over Fast-APSP on its test graphs using eight GPUs.",
     highlight: { value: "95×", label: "over Fast-APSP on 8 GPUs" },
     links: [
-      { label: "arXiv", href: "https://arxiv.org/abs/2612.32549" },
+      { label: "Paper", href: "https://arxiv.org/abs/2612.32549" },
       { label: "Code", href: "https://github.com/AlgebraicJulia/PATHPACK.jl" },
       {
         label: "Docs",
@@ -311,8 +311,8 @@ export const research: ResearchRecord[] = [
     title:
       "IntelX: Autonomous Indoor Exploration via Local Coverage Gain Prediction and Structure-Aware Planning",
     authors: authors("Saurav Dosi", "Itay Kadosh", "Yu Xiang"),
-    status: PublicationStatus.UnderReview,
-    venue: "Submitted to ICRA 2027",
+    status: PublicationStatus.Preprint,
+    venue: "arXiv preprint, 2026. Under review at ICRA 2027",
     year: 2026,
     summary:
       "A lightweight U-Net predicts local coverage gain from partial maps and steers memory- and structure-aware planning for indoor exploration.",
@@ -320,6 +320,7 @@ export const research: ResearchRecord[] = [
       "I contributed to the simulated exploration dataset of roughly one million labeled samples and to the coverage-gain model.",
     highlight: { value: "25%", label: "shorter paths to 99% coverage than every baseline" },
     links: [
+      { label: "Paper", href: "https://arxiv.org/abs/2612.40651" },
       { label: "Code", href: "https://github.com/IRVLUTD/IntelX" },
       { label: "Project & demo", href: "https://irvlutd.github.io/IntelX/" },
     ],
@@ -430,6 +431,9 @@ export const projects = [
     },
   },
 ];
+
+/** the public full text a paper's title links to: arXiv page, hosted PDF or poster */
+export const paperLink = (r: ResearchRecord) => r.links.find(l => /^(Paper|PDF|Poster)$/.test(l.label));
 
 export const updates = [
   {

@@ -7,6 +7,7 @@ import {
   profile,
   research,
   updates,
+  paperLink,
   PublicationStatus,
   type ResearchRecord,
 } from "@/data/research";
@@ -117,7 +118,7 @@ function Count({ to, suffix = "" }: { to: number; suffix?: string }) {
 const chip = (r: ResearchRecord) => {
   switch (r.status) {
     case PublicationStatus.Accepted:
-      return "Workshop";
+      return /workshop/i.test(r.venue) ? "Workshop" : "Accepted";
     case PublicationStatus.Preprint:
       return "Preprint";
     case PublicationStatus.InPreparation:
@@ -310,7 +311,7 @@ export default function PlainHome({ hero }: { hero?: ReactNode }) {
         </div>
         <ol className="paper-list">
           {paperOrder.map(byId).map(r => {
-            const paper = r.links.find(l => l.label === "Paper" || l.label === "PDF");
+            const paper = paperLink(r);
             return (
               <li key={r.slug}>
                 <div className="thumb">

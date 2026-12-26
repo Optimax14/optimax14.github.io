@@ -16,7 +16,7 @@ import {
   cvTeaching,
   type CvEntry,
 } from "@/data/cv";
-import { Authors, ResourceLinks } from "@/components/ResearchContent";
+import { Authors, PaperTitle, ResourceLinks } from "@/components/ResearchContent";
 import "@/styles/cv.css";
 
 type View = "web" | "pdf";
@@ -80,7 +80,7 @@ function Publications() {
                   <span className="cv-pub-authors">
                     <Authors record={r} />
                   </span>
-                  <span className="cv-pub-title">{r.title}</span>
+                  <PaperTitle record={r} className="cv-pub-title" />
                   <span className="cv-pub-venue">
                     <em>
                       {r.venue}

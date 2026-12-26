@@ -6,6 +6,7 @@ import {
   research,
   type ResearchLink,
   type ResearchRecord,
+  paperLink,
 } from "@/data/research";
 
 // external sites and files (PDFs etc.) are real links: the in-site router would show "Nothing here"
@@ -58,13 +59,24 @@ const CV_ORDER = [
   "cholesky-modification",
 ];
 
+/** a paper's title, linked to its full text when there is a public one */
+export function PaperTitle({ record, className }: { record: ResearchRecord; className: string }) {
+  const l = paperLink(record);
+  if (!l) return <span className={className}>{record.title}</span>;
+  return (
+    <a className={className} href={l.href} target="_blank" rel="noreferrer">
+      {record.title}
+    </a>
+  );
+}
+
 export function PaperList({ withIds = false }: { withIds?: boolean }) {
   const papers = CV_ORDER.map(slug => research.find(r => r.slug === slug)!);
   return (
     <ol className="papers">
       {papers.map(r => (
         <li key={r.slug} id={withIds ? r.slug : undefined}>
-          <span className="paper-title">{r.title}</span>
+          <PaperTitle record={r} className="paper-title" />
           <br />
           <Authors record={r} />
           <br />

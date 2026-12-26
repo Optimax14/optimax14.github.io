@@ -104,12 +104,12 @@ export const cvPublicationGroups: {
   {
     title: "Publications and preprints",
     statuses: [PublicationStatus.Accepted, PublicationStatus.Preprint],
-    order: ["pathpack", "rpx", "autox-semmap"],
+    order: ["pathpack", "rpx", "intelx", "autox-semmap"],
   },
   {
     title: "Manuscripts under review",
     statuses: [PublicationStatus.UnderReview],
-    order: ["formation-mpc", "cellular-sheaves", "intelx", "mental-fatigue"],
+    order: ["formation-mpc", "cellular-sheaves", "mental-fatigue"],
   },
   {
     title: "Manuscripts in preparation",
