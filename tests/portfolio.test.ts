@@ -33,6 +33,7 @@ describe("Research content integrity", () => {
       "autox-semmap",
     ]);
     expect(research.find(r => r.slug === "rpx")!.status).toBe(PublicationStatus.Preprint);
+    expect(research.find(r => r.slug === "minimum-degree")!.status).toBe(PublicationStatus.Preprint);
     // nothing unreleased gets a paper link
     for (const r of research.filter(
       r => r.status === PublicationStatus.UnderReview || r.status === PublicationStatus.InPreparation

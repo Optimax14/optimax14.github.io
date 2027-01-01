@@ -208,21 +208,26 @@ const SITE_FACTS = [
   "The terminal has hidden easter eggs that are not listed in help: 'sudo hire itay', 'make internship', 'man itay', 'git log', 'nvidia-smi', 'top', 'cowsay', 'ls ~/cats' then 'cat denki', and 'coffee' (plus the usual Linux commands like pwd, uname -a, df -h, ping itay). Visitors rarely find them, so point to one when it fits, as a TRY (never RUN unless asked): 'sudo hire itay' or 'make internship' when someone mentions hiring, recruiting, internships or contacting him; 'git log' when someone asks about his background or path; 'nvidia-smi' when GPUs or HPC come up; 'cat denki' or 'ls ~/cats' when cats or pets come up; 'man itay' when someone asks who he is or what he is like; any of them when someone says hi, asks what they can do here, or asks for something fun or hidden. Don't push one in every answer.",
 ];
 
+/** What the ask worker grounds its answers in. The worker keeps its own copy (proxy/ask-context.json,
+ *  regenerated with `npm run ask:context`, checked by tests) and ignores anything a browser sends,
+ *  so nobody can hand it their own instructions. */
+export function askContext() {
+  kb ??= facts();
+  return { facts: [...SITE_FACTS, ...kb.map(f => f.text)], commands: catalog() };
+}
+
 export type AskResult = { lines: Line[]; next?: string };
 
 export async function ask(q: string): Promise<AskResult> {
   const local = localAnswer(q);
   if (!ENDPOINT) return { lines: render(local) };
   try {
-    kb ??= facts();
     const res = await fetch(ENDPOINT, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
         question: q.slice(0, 600),
-        facts: [...SITE_FACTS, ...kb.map(f => f.text)],
-        commands: catalog(),
-        history: convo.slice(-8),
+        history: convo.slice(-6),
       }),
       signal: AbortSignal.timeout(20000),
     });

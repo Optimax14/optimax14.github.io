@@ -6,11 +6,26 @@ compatibility_date = "2026-12-01"
 ALLOW_ORIGIN = "https://optimax14.github.io,http://127.0.0.1:5180,http://localhost:5180"
 UPSTREAM_URL = "https://api.ai.it.ufl.edu/v1/chat/completions"
 MODEL = "gpt-oss-120b"
+# most questions answered per UTC day, all visitors together; then the site answers offline
+DAILY_CAP = "300"
 
-# 10 questions per minute per visitor
+# 6 questions per minute per visitor
 [[ratelimits]]
 name = "RATE_LIMITER"
 namespace_id = "1001"
   [ratelimits.simple]
-  limit = 10
+  limit = 6
   period = 60
+
+# 30 questions per minute from everyone together
+[[ratelimits]]
+name = "RATE_LIMITER_ALL"
+namespace_id = "1002"
+  [ratelimits.simple]
+  limit = 30
+  period = 60
+
+# the daily question count
+[[kv_namespaces]]
+binding = "ASK_USAGE"
+id = "da03d1319d14460eb6e392b4541383e3"

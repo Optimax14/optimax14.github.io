@@ -343,12 +343,12 @@ export const research: ResearchRecord[] = [
     title:
       "Minimum Degree Orderings in Linear Space and Conditionally Optimal Time",
     authors: authors("Richard Samuelson", "Itay Kadosh", "James P. Fairbanks"),
-    status: PublicationStatus.InPreparation,
-    venue: "Manuscript in preparation",
+    status: PublicationStatus.Preprint,
+    venue: "arXiv preprint, 2026",
     year: 2026,
     summary:
       "An exact minimum-degree ordering algorithm in O(nm) time and O(n + m) space, matching the asymptotic complexity of approximate minimum degree (AMD). Experiments compare fill and runtime against AMD.",
-    links: [],
+    links: [{ label: "Paper", href: "https://arxiv.org/abs/2612.45897" }],
     media: {
       src: "media/sparsity.svg",
       width: 760,
@@ -436,6 +436,11 @@ export const projects = [
 export const paperLink = (r: ResearchRecord) => r.links.find(l => /^(Paper|PDF|Poster)$/.test(l.label));
 
 export const updates = [
+  {
+    date: "Dec 2026",
+    text: "Minimum degree orderings in linear space and conditionally optimal time: preprint on arXiv.",
+    href: "https://arxiv.org/abs/2612.45897",
+  },
   {
     date: "Dec 2026",
     text: "Direct Solution of Algebraic Path Problems (PATHPACK.jl) accepted at IEEE IPDPS 2027; preprint on arXiv.",

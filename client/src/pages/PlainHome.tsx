@@ -129,7 +129,7 @@ const chip = (r: ResearchRecord) => {
 };
 const shortVenue = (r: ResearchRecord) =>
   r.status === PublicationStatus.Preprint
-    ? "arXiv 2026 · under review, ICRA 2027"
+    ? "arXiv 2026" + (/ICRA 2027/.test(r.venue) ? " · under review, ICRA 2027" : "")
     : r.status === PublicationStatus.InPreparation
       ? "manuscript"
       : r.venue.replace(/^Submitted to (IEEE )?/, "").replace(/^a journal; presented at/, "Journal · presented at");

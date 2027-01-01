@@ -61,7 +61,7 @@ export const projects: Project[] = [
   {
     name: "min-degree",
     one: "exact minimum degree in O(nm) time and linear space",
-    body: ["An exact minimum-degree ordering, compared against AMD in fill and runtime. Manuscript in preparation."],
+    body: ["An exact minimum-degree ordering, compared against AMD in fill and runtime. Preprint on arXiv."],
     demo: "spy md",
     links: [["CliqueTrees.jl", "https://github.com/AlgebraicJulia/CliqueTrees.jl"]],
   },

@@ -104,7 +104,7 @@ export const cvPublicationGroups: {
   {
     title: "Publications and preprints",
     statuses: [PublicationStatus.Accepted, PublicationStatus.Preprint],
-    order: ["pathpack", "rpx", "intelx", "autox-semmap"],
+    order: ["pathpack", "rpx", "intelx", "minimum-degree", "autox-semmap"],
   },
   {
     title: "Manuscripts under review",
@@ -114,7 +114,7 @@ export const cvPublicationGroups: {
   {
     title: "Manuscripts in preparation",
     statuses: [PublicationStatus.InPreparation],
-    order: ["minimum-degree", "cholesky-modification"],
+    order: ["cholesky-modification"],
   },
 ];
 
