@@ -112,3 +112,9 @@ client/public/Robot_new.gltf
 # Local Vite cache and browser QA outputs
 .vite/
 artifacts/
+
+# private working notes (kept locally, not published)
+NEEDS_CONFIRMATION.md
+PORTFOLIO_CHANGELOG.md
+scripts/cat/STATUS.md
+__pycache__/
